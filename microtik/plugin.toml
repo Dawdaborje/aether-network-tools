@@ -1,0 +1,28 @@
+[plugin]
+name = "microtik"
+label = "Microtik"
+version = "0.1.0"
+description = "A short description of Microtik."
+authors = [{ name = "Your Name", email = "your.email@example.com" }]
+dependencies = []
+capabilities = ["db::query", "db::mutate"]
+is_builtin = false
+wasm_file = "out/plugin.wasm"
+
+# Anonymous visitors can use nothing unless it is declared here (all off by
+# default). Pages opt in with `public="true"` on their `<page>` element.
+# public_functions = ["list_messages"]
+# public_capabilities = ["db::query"]
+# public_access_models = [{ name = "message", permissions = ["read"] }]
+
+# Contract version; bump only when breaking required keys.
+[plugin.api]
+version = "0.1"
+
+[plugin.meta]
+kind = "addon"
+workspace = "example"
+
+[communication]
+# Planned channels: events | email | sms | http | plugins
+channels = []

@@ -1,0 +1,11 @@
+[package]
+name = "tplink"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+aether-sdk = { git = "https://github.com/Dawdaborje/aether_sdk_rs" }
