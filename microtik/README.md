@@ -1,26 +1,30 @@
-# Microtik
+# MikroTik
 
-An [Aether](https://github.com/Dawdaborje) plugin written in Rust.
+A router driver for [NetOps](https://borjestech.com), written in Rhai (one script, nothing to build). It turns router
+facts into RouterOS 7 text and RADIUS attributes. It has no database access and makes no network calls; NetOps calls it
+with `plugins::call`.
 
-## Build
+| Function | In | Out |
+|---|---|---|
+| `describe` | none | vendor, OS, features |
+| `setup_script` | router id, name, tunnel IP, server key, endpoint, RADIUS secret, enrol URL, token and code, portal host, walled-garden hosts | `{ script, filename, steps }` |
+| `reply_attributes` | seconds left, bytes left, rates (bits/s) | RADIUS attributes for a login |
+| `disconnect` | tunnel IP, accounting session id | the Disconnect-Request to send |
+| `health` | tunnel state, seconds since seen | `{ ok, notes }` |
 
-Requires the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`).
+Every value that goes into the script is checked against a short list of allowed characters; a bad value stops the call.
+
+## Test
 
 ```sh
-make        # builds out/plugin.wasm
-make clean  # removes build output
+python3 ../tests/microtik/check.py   # needs cargo; builds a tiny Rhai runner
 ```
 
-`out/plugin.wasm` is the artifact named by `wasm_file` in `plugin.toml`.
-
-The plugin depends on the Aether Rust SDK, fetched from <https://github.com/Dawdaborje/aether_sdk_rs> when you build. The sample export `hello` shows how to use it.
+The script text has not been run on a real router yet (see `manuals/getting_started.md`).
 
 ## Use
 
 ```sh
-# register this package in the catalog (copies it into app_dir)
 aether --app-dir <APP_DIR> --load-plugins .
-
-# enable it for an organization
 aether --install-plugin microtik --org <ORG_DB>
 ```
