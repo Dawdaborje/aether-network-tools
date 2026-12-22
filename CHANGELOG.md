@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.0 (workspace)
+
+- 2026-12-21 — `microtik` 0.4.0: `setup_script` takes `bridge` and `interfaces` — reuse an existing bridge and put only the chosen interfaces (Wi-Fi radios, LAN ports) on the guest network, whatever Hotspot the router already runs; ether1 (WAN) and unticked interfaces are left alone. Fixes guests on 5 GHz or a LAN port getting no internet.
+- 2026-12-22 — `microtik` 0.4.0: the Hotspot profile now allows MAC login (`login-by=…,mac`), so a known admin device gets online without a code; `reply_attributes` passes a `redirect_url` through as `WISPr-Redirection-URL`, so the Hotspot sends that device to Aether.
+
+## 0.2.0 (workspace)
+
+- 2026-12-20 — `microtik` 0.3.0: `setup_line` and the guest network ran on a RouterOS 7.25.3 virtual router, twice in a row. Wi-Fi is not tested: it has none.
+- 2026-12-19 — `microtik` 0.3.0: `setup_line`, one line with which the router fetches its script. `setup_script` takes `wifi_name` and `guest_ports`, and makes a guest
+  network on a router that has no Hotspot.
+- 2026-12-19 — `grandstream` 0.1.0: model, version and the number of connected phones, from Grandstream's own MIB file.
+- 2026-12-19 — `grandstream` 0.1.0, new: what to ask a Grandstream GWN access point by SNMP on its own network, and how to read the answer. No cloud.
+- 2026-12-19 — `microtik` 0.3.0: `device_script` joins a MikroTik switch or access point without a Hotspot. `setup_script` takes `device_macs` (devices that pass
+  the sign-in wall), `hotspot_name` (the router's name in the guest's browser) and `write_password` (the account `halcyon-change`; without it the script
+  removes that account).
+- 2026-12-18 — `microtik` 0.3.0: the router's five pages (`login`, `alogin`, `status`, `logout`, `error`) open the portal's guest pages, and work by
+  themselves when the portal does not answer within 3 seconds. Until that is known they show "Opening Wi-Fi…", so the plain page does not flash by. Connect is
+  blocked after one tap: a second one got "already authorizing" from the router. Log out also forgets the phone, so the router does not log it straight back in. The
+  "Buy one online" link went to an address that does not exist (`/portal` in place of `/web/portal`).
+- 2026-12-18 — `microtik` 0.3.0: `disconnect` takes the guest's `ip`; a real router refuses a disconnect without it. The setup script runs on a real router (RouterOS 7.25.3). It stopped at `login-by` before turning RADIUS
+  on, and with a Hotspot running it put the disconnect rule last, after any "drop the rest" rule. After login a guest sees the router's status page (time left, data used), not the
+  phone's blank connection-check page, also when the router logs a remembered phone in by itself (`alogin.html`). Data used is reported every minute, not every 5.
+
 ## 0.1.1 (workspace)
 
 - 2026-12-15 — `microtik` 0.2.1: the router's login page has a box for the code and a link to buy one online (it only redirected to the

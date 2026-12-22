@@ -5,7 +5,7 @@ summary: What the script changes on a router, and how to undo it.
 
 # What the MikroTik setup script does
 
-NetOps gives you a script for each router. It works on **RouterOS 7** with a Hotspot already running. Running it again
+NetOps gives you a script for each router. It works on **RouterOS 7**. A router without a Hotspot gets one when you gave a Wi-Fi name in NetOps. Running it again
 is safe: it keeps the router's WireGuard key and only changes what it made.
 
 ## What it changes
@@ -16,13 +16,24 @@ Everything it adds is commented `halcyon`.
 - **RADIUS:** one entry for the Hotspot, and it lets the server send a disconnect (UDP 3799) through the tunnel only.
 - **Firewall:** one rule that accepts that disconnect, placed first.
 - **Walled garden:** the portal and the payment pages, so a guest can open them before logging in.
-- **Hotspot profile in use:** RADIUS on, a 5-minute accounting update, and `http-pap` added to the login methods.
+- **Hotspot profile in use:** RADIUS on, a 1-minute accounting update, and `http-pap` added to the login methods.
   This one is not commented `halcyon`: it is the profile your Hotspot already uses.
-- **Login page:** `hotspot/login.html` sends the guest to the portal. The old page is kept as `hotspot/login.html.orig`.
+- **Two accounts for NetOps**, usable from your server only: `halcyon-read`, which reads figures, and, only after **Allow changes** in NetOps,
+  `halcyon-change`, which can change settings. Without that choice the script removes the second one.
+- **Guest network.** With a chosen `bridge` and `interfaces`: the guest network is wired onto that existing bridge and only the interfaces you ticked (Wi-Fi
+  radios, LAN ports) join it — whatever Hotspot the router already runs; ether1 (WAN) and anything unticked are left alone. Without them, only on a router with no
+  Hotspot: a `halcyon-guests` bridge (10.5.50.0/24), addresses, firewall rules that keep guests off the router and your own network, and all of the router's Wi-Fi,
+  open, with the name you gave. Ports 3 and up join only when you asked for it; ports 1 and 2 never do.
+- **Devices you added in NetOps** may pass the sign-in page.
+- **The router's pages:** `login`, `alogin`, `status`, `logout` and `error` in `hotspot/` open the guest pages of your portal. When the
+  portal does not answer within 3 seconds they work by themselves: a box for the code, the time left and data used, and Log out.
+  Each old page is kept beside it with `.orig` at the end.
 
 Local Hotspot users keep working.
 
 ## How to run it
+
+Paste the **setup line** from NetOps in the router's Terminal (RouterOS 7.13 or newer). Or, by hand:
 
 1. In WinBox or WebFig, open Files and drag in the `.rsc` file NetOps gave you.
 2. Open a terminal and run `/import file-name=<the file name>`.
@@ -30,9 +41,10 @@ Local Hotspot users keep working.
 
 ## How to undo it
 
-Remove every item commented `halcyon` (interface, peer, address, route, firewall rule, RADIUS entry, walled-garden
-entries). Rename `hotspot/login.html.orig` back to `hotspot/login.html`, and turn `use-radius` off on the Hotspot profile.
+Remove every item commented `halcyon` or `halcyon guests`, and the Hotspot, its profile, the address pool and DHCP server named `halcyon` or `halcyon-guests`, if the script made them (interface, peer, address, route, firewall rule, RADIUS entry, walled-garden
+entries, the two users and their groups). Rename `hotspot/login.html.orig` back to `hotspot/login.html` and `hotspot/alogin.html.orig` back to `hotspot/alogin.html`, and turn `use-radius` off on the Hotspot profile.
 
-## Not tested on hardware
+## What was tested
 
-The script is checked by a test for what it contains, not yet by a real router. Run it on a spare router first.
+The setup line ran on MikroTik's own virtual router (RouterOS 7.25.3): guest network, sign-in page, codes, internet after login, an access point let through by
+its MAC address, and a second run. A virtual router has no Wi-Fi, so **the Wi-Fi name and the guest Wi-Fi are not tested yet**. Run it on a spare router first.

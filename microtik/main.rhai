@@ -75,9 +75,210 @@ fn describe(input) {
     }
 }
 
+// RouterOS commands that write one Hotspot page. In a RouterOS string `\`, `"` and `$` need a backslash.
+fn page_file(dir, name, title, body, code) {
+    // A page that may hand over to the portal stays behind "Opening" until that is decided, or the guest sees it flash by.
+    let hide = if code == "" { "" } else { `<style>#w,.w #b{display:none}.w #w{display:block}#e{color:#b00}@media(prefers-color-scheme:dark){#e{color:#f99}}</style><script>document.documentElement.className='w'</script>` };
+    let inner = if code == "" { body } else { `<p id='w' style='text-align:center;margin-top:40vh'>Opening Wi-Fi&hellip;</p><div id='b'>${body}</div>` };
+    let html = `<!-- halcyon --><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='color-scheme' content='light dark'><title>${title}</title>${hide}</head><body style='font-family:sans-serif;max-width:340px;margin:2em auto;padding:0 1em'>${inner}${code}</body></html>`;
+    html.replace("\\", "\\\\");
+    html.replace("\"", "\\\"");
+    html.replace("$", "\\$");
+    let file = `"${dir}/${name}.html"`;
+    `:if ([:len [/file find name=${file}]] = 1) do={ :if ([:typeof [:find [/file get [/file find name=${file}] contents] "<!-- halcyon -->"]] = "nil") do={ /file set [/file find name=${file}] name="${dir}/${name}.html.orig" } }
+:if ([:len [/file find name=${file}]] = 0) do={ /file add name=${file} contents="${html}" } else={ /file set [/file find name=${file}] contents="${html}" }
+`
+}
+
+// The pages the router serves itself. `$(…)` are its own values. A picture of the portal that loads within 3 seconds shows
+// that the portal is up, and only then the guest is sent there. What the portal is told about a session stands after the `#`,
+// so it never leaves the phone.
+fn hotspot_pages(dir, portal) {
+    let base = `https://${portal}/web/portal`;
+    // `show` brings the router's own page up: no answer, a failed picture, or a portal that stops answering on the way there.
+    let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,3000);function no(){i.onload=i.onerror=null;clearTimeout(t);show()}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(show,8000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
+    let error = `(g('e')?'&error='+encodeURIComponent(g('e').textContent):'')`;
+    let session = `var l=Number('$(session-time-left-secs)')||0,b=(Number('$(bytes-in)')||0)+(Number('$(bytes-out)')||0),r=Number('$(remain-bytes-total)')||0,q=[['voucher',g('n').textContent],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number('$(uptime-secs)')||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
+    let used = `<p>$(if session-time-left)Time left: $(session-time-left)<br>$(endif)Data used: $(bytes-in-nice) sent, $(bytes-out-nice) received</p>`;
+
+    page_file(dir, "login", "Wi-Fi",
+        `<h2>Wi-Fi</h2>$(if error)<p id='e'>$(error)</p>$(endif)<form action='$(link-login-only)' method='post' onsubmit='this.password.value=this.username.value;var b=this.querySelector("button");b.disabled=true;b.textContent="Loading&hellip;";setTimeout(function(){b.disabled=false;b.textContent="Connect"},15000)'><input type='hidden' name='dst' value='$(link-status)'><input id='c' name='username' placeholder='Your code' aria-label='Your code' autocapitalize='characters' autocomplete='off' style='width:100%;padding:.6em;font-size:1.1em;box-sizing:border-box'><input type='hidden' name='password'><button style='width:100%;margin-top:.6em;padding:.6em;font-size:1.1em'>Connect</button></form><p><a id='h' href="${base}/buy?login=$(link-login-only-esc)&dst=$(link-orig-esc)">No code? Buy one online</a></p>`,
+        `<script>${visit}go(g('h').href.replace('/portal/buy?','/portal?')+${error})</script>`)
+    // The page after every login, a remembered phone's automatic one too. The stock page sends guests to the address their
+    // phone first asked for, which is usually its own connection check; this one opens the status page.
+    + page_file(dir, "alogin", "Wi-Fi",
+        `<meta http-equiv='refresh' content='0; url=$(link-status)'><p style='text-align:center;margin-top:40vh'><a href='$(link-status)' style='color:inherit;text-decoration:none'>Opening Wi-Fi&hellip;</a></p>`, "")
+    // erase-cookie: without it the router would log the phone straight back in.
+    + page_file(dir, "status", "Wi-Fi",
+        `<h2>Hi, <span id='n'>$(username)</span></h2>${used}<p><a id='o' href='$(link-logout)?erase-cookie=on'>Log out</a></p>`,
+        `<script>${visit}${session}go('${base}/connected#'+q)</script>`)
+    + page_file(dir, "logout", "Wi-Fi",
+        `<h2>You are logged out</h2><p>Voucher: <span id='n'>$(username)</span></p>${used}<p><a href='$(link-login)'>Log in again</a></p>`,
+        `<script>${visit}${session}go('${base}/logged-out#'+q)</script>`)
+    + page_file(dir, "error", "Wi-Fi",
+        `<h2>Wi-Fi</h2><p id='e'>$(error)</p><p><a href='$(link-login)'>Try again</a></p>`,
+        `<script>${visit}go('${base}/error?login=$(link-login-only-esc)'+${error})</script>`)
+}
+
+// The parts every MikroTik gets, a router with a Hotspot or a switch or access point without one.
+private fn wireguard_part(listen, server_key, endpoint, endpoint_port, tunnel_ip) {
+    let sip = server_ip();
+    `# WireGuard. The router makes its own private key and keeps it.
+:if ([:len [/interface wireguard find name="halcyon"]] = 0) do={ /interface wireguard add name="halcyon" listen-port=${listen} comment="halcyon" }
+:if ([:len [/interface wireguard peers find interface="halcyon" comment="halcyon"]] = 0) do={ /interface wireguard peers add interface="halcyon" public-key="${server_key}" endpoint-address=${endpoint} endpoint-port=${endpoint_port} allowed-address=${sip}/32 persistent-keepalive=25s comment="halcyon" } else={ /interface wireguard peers set [/interface wireguard peers find interface="halcyon" comment="halcyon"] public-key="${server_key}" endpoint-address=${endpoint} endpoint-port=${endpoint_port} allowed-address=${sip}/32 persistent-keepalive=25s }
+:if ([:len [/ip address find interface="halcyon" comment="halcyon"]] = 0) do={ /ip address add address=${tunnel_ip}/32 interface="halcyon" comment="halcyon" } else={ /ip address set [/ip address find interface="halcyon" comment="halcyon"] address=${tunnel_ip}/32 }
+:if ([:len [/ip route find comment="halcyon"]] = 0) do={ /ip route add dst-address=${sip}/32 gateway="halcyon" comment="halcyon" }
+`
+}
+private fn reader_part(read_password, write_password) {
+    let sip = server_ip();
+    `# NetOps reads figures (processor, memory, traffic) through the tunnel, as a user that may only read.
+# The test right lets it ask the router to ping or query the switches and access points behind it.
+:if ([:len [/user group find name="halcyon-read"]] = 0) do={ /user group add name="halcyon-read" policy=read,api,test comment="halcyon" } else={ /user group set [/user group find name="halcyon-read"] policy=read,api,test }
+:if ([:len [/user find name="halcyon-read"]] = 0) do={ /user add name="halcyon-read" group="halcyon-read" password="${read_password}" address=${sip}/32 comment="halcyon" } else={ /user set [/user find name="halcyon-read"] group="halcyon-read" password="${read_password}" address=${sip}/32 disabled=no }
+:if ([/ip service get [/ip service find name="api"] disabled]) do={ /ip service set [/ip service find name="api"] disabled=no address=${sip}/32 }
+:if ([:len [/ip firewall filter find comment="halcyon api"]] = 0) do={ :do { /ip firewall filter add chain=input action=accept protocol=tcp src-address=${sip} in-interface="halcyon" dst-port=8728 comment="halcyon api" place-before=[:pick [/ip firewall filter find where !dynamic] 0] } on-error={ /ip firewall filter add chain=input action=accept protocol=tcp src-address=${sip} in-interface="halcyon" dst-port=8728 comment="halcyon api" } }
+${change_part(write_password)}`
+}
+// The account that may change settings: only when the owner allowed it in NetOps, and removed when no longer allowed.
+private fn change_part(password) {
+    if password == () { return ":if ([:len [/user find name=\"halcyon-change\"]] > 0) do={ /user remove [/user find name=\"halcyon-change\"] }\n"; }
+    let sip = server_ip();
+    text(password, alnum(), 16, 64, "write_password");
+    let group = "policy=read,write,reboot,api";
+    let user = `group="halcyon-change" password="${password}" address=${sip}/32`;
+    `:if ([:len [/user group find name="halcyon-change"]] = 0) do={ /user group add name="halcyon-change" ${group} comment="halcyon" } else={ /user group set [/user group find name="halcyon-change"] ${group} }
+:if ([:len [/user find name="halcyon-change"]] = 0) do={ /user add name="halcyon-change" ${user} comment="halcyon" } else={ /user set [/user find name="halcyon-change"] ${user} disabled=no }
+`
+}
+private fn enrol_part(enrol_url, enrol_token, id, enrol_code) {
+    `# Tell NetOps this router's public key, so the server adds it as a peer.
+:local pub [/interface wireguard get [/interface wireguard find name="halcyon"] public-key]
+:put "halcyon: this router's WireGuard public key is $pub"
+:do { /tool fetch url="${enrol_url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${enrol_token}" http-data="{\"router\":\"${id}\",\"code\":\"${enrol_code}\",\"public_key\":\"$pub\"}" check-certificate=yes output=none; :put "halcyon: public key sent to NetOps" } on-error={ :put "halcyon: could not send the key (NetOps may already have it). If not, paste it into NetOps by hand." }
+:log info "halcyon: setup finished"
+`
+}
+
+// The script for a MikroTik switch or access point behind a router: its own tunnel and the read-only user. No Hotspot, no RADIUS.
+fn device_script(input) {
+    let id = text(input.router_id, alnum() + "-_:", 1, 64, "router_id");
+    let tunnel_ip = tunnel_address(input.tunnel_ip);
+    let server_key = text(input.server_public_key, alnum() + "+/=", 44, 44, "server_public_key");
+    if !server_key.ends_with("=") { fail("server_public_key is not a WireGuard key"); }
+    let endpoint = host(input.endpoint_host, "endpoint_host", false);
+    let endpoint_port = port(input.endpoint_port, "endpoint_port");
+    let read_password = text(input.read_password, alnum(), 16, 64, "read_password");
+    let enrol_url = text(input.enrol_url, alnum() + "-._~:/?=&%", 9, 300, "enrol_url");
+    if !enrol_url.starts_with("https://") { fail("enrol_url must start with https://"); }
+    let enrol_token = text(input.enrol_token, alnum() + "-_", 16, 128, "enrol_token");
+    let enrol_code = text(input.enrol_code, alnum(), 8, 64, "enrol_code");
+    let script = `# Halcyon setup for a switch or access point. Made by NetOps. Safe to run again.
+${wireguard_part(13231, server_key, endpoint, endpoint_port, tunnel_ip)}
+${reader_part(read_password, input.write_password)}
+${enrol_part(enrol_url, enrol_token, id, enrol_code)}`;
+    #{ script: script, filename: "halcyon-device.rsc" }
+}
+
+// One line to paste into the Terminal. The router fetches its script over https with a one-time code and runs it.
+// `:deserialize` needs RouterOS 7.13.
+fn setup_line(input) {
+    let id = text(input.router_id, alnum() + "-_:", 1, 64, "router_id");
+    let url = text(input.enrol_url, alnum() + "-._~:/?=&%", 9, 300, "enrol_url");
+    if !url.starts_with("https://") { fail("enrol_url must start with https://"); }
+    let token = text(input.enrol_token, alnum() + "-_", 16, 128, "enrol_token");
+    let code = text(input.enrol_code, alnum(), 8, 64, "enrol_code");
+    let body = `{\"op\":\"script\",\"router\":\"${id}\",\"code\":\"${code}\"}`;
+    let get = `/tool fetch url="${url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${token}" http-data="${body}" check-certificate=yes output=user as-value`;
+    let run = `:local r [${get}]; :local d [:deserialize from=json value=($r->"data")]; :local f [:parse ($d->"script")]; $f; :put "Done. Look at the NetOps page."`;
+    #{ line: `:do { ${run} } on-error={ :put "It did not work. Check that the internet cable is in port 1, then copy a new line in NetOps and try again." }` }
+}
+
+// The guest network's addresses, DHCP, NAT, firewall and Hotspot, all on `bridge`. Idempotent and safe beside an
+// existing Hotspot: each entry is found by its halcyon comment or the "halcyon" name before it is added.
+private fn guest_wiring(bridge) {
+    `:if ([:len [/ip address find interface="${bridge}" comment="halcyon"]] = 0) do={ /ip address add address=10.5.50.1/24 interface="${bridge}" comment="halcyon" }
+:if ([:len [/ip pool find name="halcyon-guests"]] = 0) do={ /ip pool add name="halcyon-guests" ranges=10.5.50.10-10.5.50.254 }
+:if ([:len [/ip dhcp-server network find address=10.5.50.0/24]] = 0) do={ /ip dhcp-server network add address=10.5.50.0/24 gateway=10.5.50.1 dns-server=10.5.50.1 comment="halcyon" }
+:if ([:len [/ip dhcp-server find name="halcyon-guests"]] = 0) do={ /ip dhcp-server add name="halcyon-guests" interface="${bridge}" address-pool="halcyon-guests" lease-time=1h disabled=no } else={ /ip dhcp-server set [/ip dhcp-server find name="halcyon-guests"] interface="${bridge}" disabled=no }
+/ip dns set allow-remote-requests=yes
+:if ([:len [/ip firewall nat find comment="halcyon guests"]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade src-address=10.5.50.0/24 comment="halcyon guests" }
+:if ([:len [/ip firewall filter find comment="halcyon guests"]] = 0) do={
+/ip firewall filter add chain=input action=accept connection-state=established,related in-interface="${bridge}" comment="halcyon guests"
+/ip firewall filter add chain=forward action=accept connection-state=established,related in-interface="${bridge}" comment="halcyon guests"
+/ip firewall filter add chain=input action=accept protocol=udp in-interface="${bridge}" dst-port=53,67 comment="halcyon guests"
+/ip firewall filter add chain=input action=accept protocol=tcp in-interface="${bridge}" dst-port=53,64872-64875 comment="halcyon guests"
+/ip firewall filter add chain=input action=drop in-interface="${bridge}" comment="halcyon guests"
+/ip firewall filter add chain=forward action=drop in-interface="${bridge}" dst-address=192.168.0.0/16 comment="halcyon guests"
+/ip firewall filter add chain=forward action=drop in-interface="${bridge}" dst-address=10.88.0.0/16 comment="halcyon guests"
+:foreach r in=[/ip firewall filter find comment="halcyon guests"] do={ :do { /ip firewall filter move $r destination=[:pick [/ip firewall filter find where !dynamic and comment!="halcyon guests"] 0] } on-error={} }
+}
+:if ([:len [/ip hotspot profile find name="halcyon"]] = 0) do={ /ip hotspot profile add name="halcyon" hotspot-address=10.5.50.1 html-directory=hotspot login-by=cookie,http-chap,http-pap,mac }
+:if ([:len [/ip hotspot find name="halcyon"]] = 0) do={ /ip hotspot add name="halcyon" interface="${bridge}" address-pool="halcyon-guests" profile="halcyon" disabled=no } else={ /ip hotspot set [/ip hotspot find name="halcyon"] interface="${bridge}" disabled=no }
+`
+}
+
+// A guest network. Two shapes. With `bridge` + `interfaces`: reuse the bridge the owner already made, whatever Hotspot
+// exists, and move only the interfaces they ticked onto it. Without: our own `halcyon-guests` bridge and an open Wi-Fi,
+// only for a router that has no Hotspot yet. Either way ether1 (WAN) and anything not chosen are left alone.
+private fn hotspot_part(input) {
+    let bridge = input.bridge;
+    if type_of(bridge) == "string" && bridge != "" {
+        let b = text(bridge, alnum() + "-_.", 1, 32, "bridge");
+        let ifs = input.interfaces;
+        if type_of(ifs) != "array" || ifs.len() == 0 || ifs.len() > 32 {
+            fail("interfaces must be a list of 1 to 32 interface names");
+        }
+        let moves = "";
+        for i in ifs {
+            let name = text(i, alnum() + "-_.", 1, 32, "an interface name");
+            moves += `:if ([:len [/interface find name="${name}"]] = 0) do={ :error "halcyon: interface ${name} is not on this router" }
+:local p [/interface bridge port find interface="${name}"]
+:if ([:len $p] > 0) do={ /interface bridge port set $p bridge="${b}" } else={ /interface bridge port add bridge="${b}" interface="${name}" comment="halcyon" }
+`;
+        }
+        return `# A guest network on the bridge the owner chose. Safe to run again.
+${guest_wiring(b)}${moves}`;
+    }
+    let wifi_name = input.wifi_name;
+    let guest_ports = input.guest_ports;
+    if wifi_name == () || wifi_name == "" { return ""; }
+    let ssid = text(wifi_name, alnum() + " -_.", 1, 32, "wifi_name");
+    let move = "{ :local p [/interface bridge port find interface=[/interface get $i name]]; :if ([:len $p] > 0) do={ /interface bridge port set $p bridge=\"halcyon-guests\" } else={ /interface bridge port add bridge=\"halcyon-guests\" interface=[/interface get $i name] comment=\"halcyon\" } }";
+    let cables = "";
+    if guest_ports == true { cables = `:foreach i in=[/interface find where type="ether" default-name!="ether1" default-name!="ether2"] do=${move}` + "\n"; }
+    `# A guest network, only when the router has no Hotspot yet.
+:if ([:len [/ip hotspot find]] = 0) do={
+:if ([:len [/interface bridge find name="halcyon-guests"]] = 0) do={ /interface bridge add name="halcyon-guests" comment="halcyon" }
+:if ([:len [/ip address find interface="halcyon-guests"]] = 0) do={ /ip address add address=10.5.50.1/24 interface="halcyon-guests" comment="halcyon" }
+:if ([:len [/ip pool find name="halcyon-guests"]] = 0) do={ /ip pool add name="halcyon-guests" ranges=10.5.50.10-10.5.50.254 }
+:if ([:len [/ip dhcp-server network find address=10.5.50.0/24]] = 0) do={ /ip dhcp-server network add address=10.5.50.0/24 gateway=10.5.50.1 dns-server=10.5.50.1 comment="halcyon" }
+:if ([:len [/ip dhcp-server find name="halcyon-guests"]] = 0) do={ /ip dhcp-server add name="halcyon-guests" interface="halcyon-guests" address-pool="halcyon-guests" lease-time=1h disabled=no }
+/ip dns set allow-remote-requests=yes
+:if ([:len [/ip firewall nat find comment="halcyon guests"]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade src-address=10.5.50.0/24 comment="halcyon guests" }
+# Guests may ask the router for names, and may not reach the router itself or the owner's own network. Answers may pass:
+# the router asks the access points for their figures, and the owner opens their pages.
+:if ([:len [/ip firewall filter find comment="halcyon guests"]] = 0) do={
+/ip firewall filter add chain=input action=accept connection-state=established,related in-interface="halcyon-guests" comment="halcyon guests"
+/ip firewall filter add chain=forward action=accept connection-state=established,related in-interface="halcyon-guests" comment="halcyon guests"
+/ip firewall filter add chain=input action=accept protocol=udp in-interface="halcyon-guests" dst-port=53,67 comment="halcyon guests"
+/ip firewall filter add chain=input action=accept protocol=tcp in-interface="halcyon-guests" dst-port=53,64872-64875 comment="halcyon guests"
+/ip firewall filter add chain=input action=drop in-interface="halcyon-guests" comment="halcyon guests"
+/ip firewall filter add chain=forward action=drop in-interface="halcyon-guests" dst-address=192.168.0.0/16 comment="halcyon guests"
+/ip firewall filter add chain=forward action=drop in-interface="halcyon-guests" dst-address=10.88.0.0/16 comment="halcyon guests"
+:foreach r in=[/ip firewall filter find comment="halcyon guests"] do={ :do { /ip firewall filter move $r destination=[:pick [/ip firewall filter find where !dynamic and comment!="halcyon guests"] 0] } on-error={} }
+}
+/ip hotspot profile add name="halcyon" hotspot-address=10.5.50.1 html-directory=hotspot login-by=cookie,http-chap,http-pap,mac
+/ip hotspot add name="halcyon" interface="halcyon-guests" address-pool="halcyon-guests" profile="halcyon" disabled=no
+:do { :foreach i in=[/interface find where type="wifi"] do=${move}; /interface wifi set [/interface wifi find] configuration.ssid="${ssid}" configuration.mode=ap security.authentication-types="" disabled=no } on-error={}
+:do { :foreach i in=[/interface find where type="wlan"] do=${move}; /interface wireless security-profiles add name="halcyon-open" mode=none; /interface wireless set [/interface wireless find] ssid="${ssid}" mode=ap-bridge security-profile="halcyon-open" disabled=no } on-error={}
+${cables}}
+`
+}
+
 // The RouterOS script a vendor pastes into the router. Safe to run again; it keeps the existing
 // WireGuard key and touches only entries commented "halcyon", plus the Hotspot profile in use
-// (RADIUS on) and the Hotspot's login.html (the old one is kept as login.html.orig).
+// (RADIUS on) and the Hotspot's login.html and alogin.html (the old ones are kept as *.orig).
 fn setup_script(input) {
     let id = text(input.router_id, alnum() + "-_:", 1, 64, "router_id");
     let name = text(input.name, lower() + digits() + "-_", 1, 32, "name");
@@ -88,13 +289,21 @@ fn setup_script(input) {
     let endpoint_port = port(input.endpoint_port, "endpoint_port");
     let listen = if input.listen_port == () { 13231 } else { port(input.listen_port, "listen_port") };
     let secret = text(input.radius_secret, alnum(), 16, 64, "radius_secret");
+    let read_password = text(input.read_password, alnum(), 16, 64, "read_password");
     let enrol_url = text(input.enrol_url, alnum() + "-._~:/?=&%", 9, 300, "enrol_url");
     if !enrol_url.starts_with("https://") { fail("enrol_url must start with https://"); }
     let enrol_token = text(input.enrol_token, alnum() + "-_", 16, 128, "enrol_token");
     let enrol_code = text(input.enrol_code, alnum(), 8, 64, "enrol_code");
     let portal = host(input.portal_host, "portal_host", false);
     let dir = if input.html_directory == () { "hotspot" } else { text(input.html_directory, alnum() + "-_/", 1, 64, "html_directory") };
-    let hs = if input.hotspot_server == () { "" } else { text(input.hotspot_server, alnum() + "-_.", 1, 64, "hotspot_server") };
+    let hs = if input.hotspot_server != () {
+        text(input.hotspot_server, alnum() + "-_.", 1, 64, "hotspot_server")
+    } else if type_of(input.bridge) == "string" && input.bridge != "" {
+        // Our own named server, so the use-radius step below finds it even when the router already runs another Hotspot.
+        "halcyon"
+    } else {
+        ""
+    };
 
     let hosts = [portal];
     if input.walled_garden != () {
@@ -111,48 +320,50 @@ fn setup_script(input) {
         garden += `:if ([:len [/ip hotspot walled-garden find comment="halcyon" dst-host="${h}"]] = 0) do={ /ip hotspot walled-garden add dst-host="${h}" action=allow comment="halcyon" }` + "\n";
     }
 
+    // Switches and access points behind the Hotspot pass the sign-in wall, or they could not reach their own tunnel.
+    let bypass = "";
+    if input.device_macs != () {
+        for m in input.device_macs {
+            text(m, "0123456789ABCDEF:", 17, 17, "a device's MAC address");
+            bypass += `:if ([:len [/ip hotspot ip-binding find mac-address="${m}"]] = 0) do={ /ip hotspot ip-binding add mac-address=${m} type=bypassed comment="halcyon" }` + "\n";
+        }
+    }
+
+    // A name of its own instead of an address. The router answers it; plain http, so no private key is needed on it.
+    let dns = "";
+    if input.hotspot_name != () { dns = " dns-name=\"" + host(input.hotspot_name, "hotspot_name", false) + "\""; }
     let server_find = if hs == "" { `[/ip hotspot find]` } else { `[/ip hotspot find name="${hs}"]` };
-    let portal_url = `https://${portal}/portal?r=${id}`;
+    let pages = hotspot_pages(dir, portal);
     let sip = server_ip();
+    let guests = hotspot_part(input);
 
     let script = `# Halcyon setup for ${name}. Made by NetOps. Safe to run again.
 :log info "halcyon: setup started"
 
-# WireGuard. The router makes its own private key and keeps it.
-:if ([:len [/interface wireguard find name="halcyon"]] = 0) do={ /interface wireguard add name="halcyon" listen-port=${listen} comment="halcyon" }
-:if ([:len [/interface wireguard peers find interface="halcyon" comment="halcyon"]] = 0) do={ /interface wireguard peers add interface="halcyon" public-key="${server_key}" endpoint-address=${endpoint} endpoint-port=${endpoint_port} allowed-address=${sip}/32 persistent-keepalive=25s comment="halcyon" } else={ /interface wireguard peers set [/interface wireguard peers find interface="halcyon" comment="halcyon"] public-key="${server_key}" endpoint-address=${endpoint} endpoint-port=${endpoint_port} allowed-address=${sip}/32 persistent-keepalive=25s }
-:if ([:len [/ip address find interface="halcyon" comment="halcyon"]] = 0) do={ /ip address add address=${tunnel_ip}/32 interface="halcyon" comment="halcyon" } else={ /ip address set [/ip address find interface="halcyon" comment="halcyon"] address=${tunnel_ip}/32 }
-:if ([:len [/ip route find comment="halcyon"]] = 0) do={ /ip route add dst-address=${sip}/32 gateway="halcyon" comment="halcyon" }
-
+${wireguard_part(listen, server_key, endpoint, endpoint_port, tunnel_ip)}
 # The server may send a disconnect to the router, through the tunnel only.
-:if ([:len [/ip firewall filter find comment="halcyon"]] = 0) do={ :do { /ip firewall filter add chain=input action=accept protocol=udp src-address=${sip} in-interface="halcyon" dst-port=3799 comment="halcyon" place-before=0 } on-error={ /ip firewall filter add chain=input action=accept protocol=udp src-address=${sip} in-interface="halcyon" dst-port=3799 comment="halcyon" } }
+:if ([:len [/ip firewall filter find comment="halcyon"]] = 0) do={ :do { /ip firewall filter add chain=input action=accept protocol=udp src-address=${sip} in-interface="halcyon" dst-port=3799 comment="halcyon" place-before=[:pick [/ip firewall filter find where !dynamic] 0] } on-error={ /ip firewall filter add chain=input action=accept protocol=udp src-address=${sip} in-interface="halcyon" dst-port=3799 comment="halcyon" } }
 
+${reader_part(read_password, input.write_password)}
 # RADIUS. 3s: the 300ms default is too short for a tunnel.
 :if ([:len [/radius find comment="halcyon"]] = 0) do={ /radius add service=hotspot address=${sip} secret="${secret}" timeout=3s src-address=${tunnel_ip} comment="halcyon" } else={ /radius set [/radius find comment="halcyon"] service=hotspot address=${sip} secret="${secret}" timeout=3s src-address=${tunnel_ip} }
 /radius incoming set accept=yes port=3799
 
-# Hotspot: use RADIUS and allow the code to be typed into the login page.
+${guests}# Hotspot: use RADIUS and allow the code to be typed into the login page.
 :local srv ${server_find}
 :if ([:len $srv] != 1) do={ :error "halcyon: expected exactly one Hotspot server. Set the Hotspot up first, or name the server in NetOps." }
 :local prof [/ip hotspot profile find name=[/ip hotspot get $srv profile]]
 :local lb [/ip hotspot profile get $prof login-by]
-:if ([:typeof [:find $lb "http-pap"]] = "nil") do={ :set lb ($lb . ",http-pap") }
-/ip hotspot profile set $prof use-radius=yes radius-interim-update=5m login-by=$lb
+:if ([:typeof [:find $lb "http-pap"]] = "nil") do={ :set lb ($lb, "http-pap") }
+:if ([:typeof [:find $lb "mac"]] = "nil") do={ :set lb ($lb, "mac") }
+/ip hotspot profile set $prof use-radius=yes radius-interim-update=1m login-by=$lb${dns}
 
 # Walled garden: the portal and the payment pages.
 ${garden}
-# Login page: a box for the code, and a link to the portal to buy one. The old page is kept as login.html.orig.
-:local f "${dir}/login.html"
-:local html "<!-- halcyon --><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>Wi-Fi</title></head><body style='font-family:sans-serif;max-width:340px;margin:2em auto;padding:0 1em'><h2>Wi-Fi</h2>\$(if error)<p style='color:#b00'>\$(error)</p>\$(endif)<form action='\$(link-login-only)' method='post' onsubmit='this.password.value=this.username.value'><input type='hidden' name='dst' value='\$(link-orig)'><input name='username' placeholder='Your code' autocapitalize='characters' autocomplete='off' style='width:100%;padding:.6em;font-size:1.1em;box-sizing:border-box'><input type='hidden' name='password'><button style='width:100%;margin-top:.6em;padding:.6em;font-size:1.1em'>Connect</button></form><p><a href='${portal_url}&login=\$(link-login-only-esc)&dst=\$(link-orig-esc)'>No code? Buy one online</a></p></body></html>"
-:if ([:len [/file find name=$f]] = 1) do={ :if ([:typeof [:find [/file get [/file find name=$f] contents] "<!-- halcyon -->"]] = "nil") do={ /file set [/file find name=$f] name=($f . ".orig") } }
-:if ([:len [/file find name=$f]] = 0) do={ /file add name=$f contents=$html } else={ /file set [/file find name=$f] contents=$html }
-
-# Tell NetOps this router's public key, so the server adds it as a peer.
-:local pub [/interface wireguard get [/interface wireguard find name="halcyon"] public-key]
-:put "halcyon: this router's WireGuard public key is $pub"
-:do { /tool fetch url="${enrol_url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${enrol_token}" http-data="{\"router\":\"${id}\",\"code\":\"${enrol_code}\",\"public_key\":\"$pub\"}" check-certificate=yes output=none; :put "halcyon: public key sent to NetOps" } on-error={ :put "halcyon: could not send the key (NetOps may already have it). If not, paste it into NetOps by hand." }
-:log info "halcyon: setup finished"
-`;
+${bypass}# The router's own pages. Each opens the guest page of the portal, and works by itself when the portal does not answer.
+# The old ones are kept as *.orig.
+${pages}
+${enrol_part(enrol_url, enrol_token, id, enrol_code)}`;
 
     #{
         script: script,
@@ -187,7 +398,11 @@ fn reply_attributes(input) {
         let down = if input.rate_down == () { 0 } else { whole(input.rate_down, "rate_down") };
         a["Mikrotik-Rate-Limit"] = `${up / 1000}k/${down / 1000}k`;
     }
-    let interim = if input.interim_secs == () { 300 } else { whole(input.interim_secs, "interim_secs") };
+    // An admin device is sent here after it is let on by its MAC. The Hotspot redirects to it.
+    if input.redirect_url != () && input.redirect_url != "" {
+        a["WISPr-Redirection-URL"] = text(input.redirect_url, alnum() + ":/?#[]@!$&'()*+,;=-._~%", 1, 2000, "redirect_url");
+    }
+    let interim = if input.interim_secs == () { 60 } else { whole(input.interim_secs, "interim_secs") };
     if interim > 0 { a["Acct-Interim-Interval"] = interim; }
     #{ attributes: a }
 }
@@ -197,6 +412,8 @@ fn disconnect(input) {
     let a = #{};
     a["Acct-Session-Id"] = text(input.acct_session_id, alnum() + "-_:.", 1, 64, "acct_session_id");
     if input.user_name != () { a["User-Name"] = text(input.user_name, alnum() + "-_", 1, 64, "user_name"); }
+    // RouterOS refuses a Hotspot disconnect without the guest's address (Error-Cause 406).
+    if input.ip != () && input.ip != "" { ipv4(input.ip, "ip"); a["Framed-IP-Address"] = input.ip; }
     #{
         code: "Disconnect-Request",
         host: tunnel_address(input.tunnel_ip),

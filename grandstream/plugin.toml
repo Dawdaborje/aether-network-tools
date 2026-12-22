@@ -1,0 +1,20 @@
+[plugin]
+name = "grandstream"
+label = "Grandstream"
+version = "0.1.0"
+description = "Grandstream (GWN access points) driver for NetOps: what to ask a device over SNMP on its own network, and how to read the answers. No cloud."
+authors = [{ name = "Börje's Tech", email = "info@borjestech.com" }]
+dependencies = []
+capabilities = []           # pure functions: no database, no network
+is_builtin = false
+script = "main.rhai"
+
+[plugin.api]
+version = "0.1"
+
+[plugin.meta]
+kind = "addon"
+workspace = "network_tools"
+
+[communication]
+channels = []
