@@ -51,6 +51,8 @@ def bad(key, value, what):
     check(rc != 0, f"refused: {what}")
 bad("name", 'x"; /system reset-configuration; "', "a quote in the name")
 check('policy=read,api,test' in s and 'password="readonlyreadonly1234" address=10.88.0.1/32' in s, "the read-only user is limited to the server")
+# RouterOS lists each open API connection as one more, dynamic, "api" service; `get` on two items stops the script.
+check(s.count('/ip service find name="api" and !dynamic]') == s.count("/ip service find") == 2, "the API service is found while the edge is connected")
 check('dst-port=8728 comment="halcyon api"' in s and "policy=read,write" not in s, "the API is open to the tunnel only")
 d = dict(ok); d["device_macs"] = ["AA:BB:CC:DD:EE:01"]
 check("ip-binding add mac-address=AA:BB:CC:DD:EE:01 type=bypassed" in call("setup_script", d)[1]["script"], "known devices pass the sign-in wall")
@@ -126,12 +128,17 @@ rc, out = call("setup_script", cbd)
 check(rc == 0, "a chosen bridge is accepted")
 cb = out["script"] if rc == 0 else ""
 check('address=10.5.50.1/24 interface="bridge_hostpot"' in cb and 'interface="bridge_hostpot" address-pool="halcyon-guests"' in cb, "the guest network is wired to the chosen bridge")
+# The Hotspot redirects guest DNS to UDP 64872, so the UDP input rule must allow it, not only TCP — else no guest resolves and the portal never shows.
+check('protocol=udp in-interface="bridge_hostpot" dst-port=53,67,64872-64875' in cb, "guest DNS over UDP (hotspot port 64872) is allowed, not just TCP")
 for name in ("wifi1-5G", "wifi2-2.4G", "ether2", "ether3", "ether4"):
     check(f'/interface bridge port add bridge="bridge_hostpot" interface="{name}"' in cb, f"{name} joins the chosen bridge")
 check("ether5" not in cb and "ether1" not in cb, "unchosen and WAN ports are left alone")
 check('/interface bridge add name="halcyon-guests"' not in cb, "no new bridge is made when one is chosen")
 check('[/ip hotspot find name="halcyon"]' in cb, "the use-radius step targets our named server, not the only-one find")
 check('/interface bridge port set $p bridge="bridge_hostpot"' in cb, "an interface already on a bridge is moved, not duplicated")
+check('/ip address find interface="bridge_hostpot" address=10.5.50.1/24' in cb
+      and 'else={ /ip address set [/ip address find interface="bridge_hostpot" address=10.5.50.1/24] comment="halcyon" }' in cb,
+      "a guest IP added by hand is adopted (found by address+interface), not re-added that aborts the import")
 check(call("setup_script", cbd)[1]["script"] == cb, "same chosen-bridge input gives the same script")
 check(call("setup_script", {**cbd, "interfaces": ['wifi1-5G" /user add']})[0] != 0, "an interface name cannot carry commands")
 check(call("setup_script", {**cbd, "interfaces": []})[0] != 0, "at least one interface is required")

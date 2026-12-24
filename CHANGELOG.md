@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (workspace)
+
+- 2026-12-24 — `grandstream` 0.2.0: lists the connected phones (name, address, Wi-Fi name, time connected) and reads the model and version of a GWN7664, which keeps them in another place than the driver looked.
+- 2026-12-24 — `microtik` 0.4.1: fix — the setup script stopped halfway with "invalid internal item number" when the edge was connected to the router's API. RouterOS lists an open API connection as a second, dynamic `api` service; the script now looks only at the real one.
+- 2026-12-22 — `microtik` 0.4.1: fix — guest Wi-Fi had no DNS (so the captive portal never appeared). The Hotspot redirects guest DNS to UDP port 64872, but the firewall's UDP input rule only allowed ports 53 and 67 (the TCP rule already allowed 64872-64875). Added `64872-64875` to the UDP rule, so guest DNS resolves and the login page loads.
+- 2026-12-22 — `microtik` 0.4.1: the guest-network setup no longer aborts with "already have such address" when the guest IP (10.5.50.1/24) was added to the chosen bridge by hand. The script now finds that address by address+interface (not by its `halcyon` comment) and adopts an existing one, re-tagging it `halcyon`, instead of a second `/ip address add`.
+
 ## 0.3.0 (workspace)
 
 - 2026-12-21 — `microtik` 0.4.0: `setup_script` takes `bridge` and `interfaces` — reuse an existing bridge and put only the chosen interfaces (Wi-Fi radios, LAN ports) on the guest network, whatever Hotspot the router already runs; ether1 (WAN) and unticked interfaces are left alone. Fixes guests on 5 GHz or a LAN port getting no internet.

@@ -136,7 +136,7 @@ private fn reader_part(read_password, write_password) {
 # The test right lets it ask the router to ping or query the switches and access points behind it.
 :if ([:len [/user group find name="halcyon-read"]] = 0) do={ /user group add name="halcyon-read" policy=read,api,test comment="halcyon" } else={ /user group set [/user group find name="halcyon-read"] policy=read,api,test }
 :if ([:len [/user find name="halcyon-read"]] = 0) do={ /user add name="halcyon-read" group="halcyon-read" password="${read_password}" address=${sip}/32 comment="halcyon" } else={ /user set [/user find name="halcyon-read"] group="halcyon-read" password="${read_password}" address=${sip}/32 disabled=no }
-:if ([/ip service get [/ip service find name="api"] disabled]) do={ /ip service set [/ip service find name="api"] disabled=no address=${sip}/32 }
+:if ([/ip service get [/ip service find name="api" and !dynamic] disabled]) do={ /ip service set [/ip service find name="api" and !dynamic] disabled=no address=${sip}/32 }
 :if ([:len [/ip firewall filter find comment="halcyon api"]] = 0) do={ :do { /ip firewall filter add chain=input action=accept protocol=tcp src-address=${sip} in-interface="halcyon" dst-port=8728 comment="halcyon api" place-before=[:pick [/ip firewall filter find where !dynamic] 0] } on-error={ /ip firewall filter add chain=input action=accept protocol=tcp src-address=${sip} in-interface="halcyon" dst-port=8728 comment="halcyon api" } }
 ${change_part(write_password)}`
 }
@@ -195,9 +195,11 @@ fn setup_line(input) {
 }
 
 // The guest network's addresses, DHCP, NAT, firewall and Hotspot, all on `bridge`. Idempotent and safe beside an
-// existing Hotspot: each entry is found by its halcyon comment or the "halcyon" name before it is added.
+// existing Hotspot: each entry is found by its halcyon comment or the "halcyon" name before it is added. The guest
+// address is found by its address+interface, not its comment, so a guest IP the owner added by hand is adopted
+// (re-tagged "halcyon"), never a second /ip address add that aborts the import with "already have such address".
 private fn guest_wiring(bridge) {
-    `:if ([:len [/ip address find interface="${bridge}" comment="halcyon"]] = 0) do={ /ip address add address=10.5.50.1/24 interface="${bridge}" comment="halcyon" }
+    `:if ([:len [/ip address find interface="${bridge}" address=10.5.50.1/24]] = 0) do={ /ip address add address=10.5.50.1/24 interface="${bridge}" comment="halcyon" } else={ /ip address set [/ip address find interface="${bridge}" address=10.5.50.1/24] comment="halcyon" }
 :if ([:len [/ip pool find name="halcyon-guests"]] = 0) do={ /ip pool add name="halcyon-guests" ranges=10.5.50.10-10.5.50.254 }
 :if ([:len [/ip dhcp-server network find address=10.5.50.0/24]] = 0) do={ /ip dhcp-server network add address=10.5.50.0/24 gateway=10.5.50.1 dns-server=10.5.50.1 comment="halcyon" }
 :if ([:len [/ip dhcp-server find name="halcyon-guests"]] = 0) do={ /ip dhcp-server add name="halcyon-guests" interface="${bridge}" address-pool="halcyon-guests" lease-time=1h disabled=no } else={ /ip dhcp-server set [/ip dhcp-server find name="halcyon-guests"] interface="${bridge}" disabled=no }
@@ -206,7 +208,7 @@ private fn guest_wiring(bridge) {
 :if ([:len [/ip firewall filter find comment="halcyon guests"]] = 0) do={
 /ip firewall filter add chain=input action=accept connection-state=established,related in-interface="${bridge}" comment="halcyon guests"
 /ip firewall filter add chain=forward action=accept connection-state=established,related in-interface="${bridge}" comment="halcyon guests"
-/ip firewall filter add chain=input action=accept protocol=udp in-interface="${bridge}" dst-port=53,67 comment="halcyon guests"
+/ip firewall filter add chain=input action=accept protocol=udp in-interface="${bridge}" dst-port=53,67,64872-64875 comment="halcyon guests"
 /ip firewall filter add chain=input action=accept protocol=tcp in-interface="${bridge}" dst-port=53,64872-64875 comment="halcyon guests"
 /ip firewall filter add chain=input action=drop in-interface="${bridge}" comment="halcyon guests"
 /ip firewall filter add chain=forward action=drop in-interface="${bridge}" dst-address=192.168.0.0/16 comment="halcyon guests"
@@ -261,7 +263,7 @@ ${guest_wiring(b)}${moves}`;
 :if ([:len [/ip firewall filter find comment="halcyon guests"]] = 0) do={
 /ip firewall filter add chain=input action=accept connection-state=established,related in-interface="halcyon-guests" comment="halcyon guests"
 /ip firewall filter add chain=forward action=accept connection-state=established,related in-interface="halcyon-guests" comment="halcyon guests"
-/ip firewall filter add chain=input action=accept protocol=udp in-interface="halcyon-guests" dst-port=53,67 comment="halcyon guests"
+/ip firewall filter add chain=input action=accept protocol=udp in-interface="halcyon-guests" dst-port=53,67,64872-64875 comment="halcyon guests"
 /ip firewall filter add chain=input action=accept protocol=tcp in-interface="halcyon-guests" dst-port=53,64872-64875 comment="halcyon guests"
 /ip firewall filter add chain=input action=drop in-interface="halcyon-guests" comment="halcyon guests"
 /ip firewall filter add chain=forward action=drop in-interface="halcyon-guests" dst-address=192.168.0.0/16 comment="halcyon guests"
