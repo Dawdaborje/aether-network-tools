@@ -38,6 +38,7 @@ for name in pages:
     check(pages[name].startswith("<!-- halcyon -->") and pages[name].endswith("</html>"), f"{name} is whole")
 for name in ("login", "status", "logout", "error"):
     check("className='w'" in pages.get(name, "").split("<body")[0] and "i.onerror=no" in pages.get(name, ""), f"{name} waits behind Opening, and comes up when the portal fails")
+    check("stop();show()" in pages.get(name, ""), f"{name} never flashes by before a slow portal")
 check("b.disabled=true" in pages.get("login", ""), "a second tap on Connect asks nothing")
 check("'$(radius8-14988)'.split('/')" in pages.get("status", ""), "the portal is told the guest's speed")
 check("dst-address=$at dst-port=443" in s and 'reject-with=tcp-reset protocol=tcp dst-port=443 in-interface=$on' in s, "https to the short address is refused, so browsers go on to http")
@@ -63,6 +64,7 @@ check('{"wifi.status"; "wifi.lan"}' in s and "/ip dns static add name=$n address
 check("wifi.status" not in call("setup_script", dict(ok, hotspot_name="acme-wifi.example.com"))[1]["script"].split("dns-name=")[1].split("\n")[0], "it does not replace the router's own name")
 d = dict(ok); d["hotspot_name"] = "acme-wifi.example.com"
 check('login-by=$lb dns-name="acme-wifi.example.com"' in call("setup_script", d)[1]["script"], "the router gets its name")
+check("/ip hotspot set $srv login-timeout=2m" in call("setup_script", ok)[1]["script"], "a device that is not signed in is asked about again")
 check("dns-name" not in call("setup_script", ok)[1]["script"], "no name leaves the router's own")
 bad("hotspot_name", ['a" /x', ""], "script syntax in the name")
 d = dict(ok); d["write_password"] = "changechangechange12"

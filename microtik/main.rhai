@@ -96,7 +96,8 @@ fn page_file(dir, name, title, body, code) {
 fn hotspot_pages(dir, portal) {
     let base = `https://${portal}/web/portal`;
     // `show` brings the router's own page up: no answer, a failed picture, or a portal that stops answering on the way there.
-    let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,3000);function no(){i.onload=i.onerror=null;clearTimeout(t);show()}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(show,8000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
+    // `stop` ends the trip first: else a slow portal still arrives, and the guest sees the router's page flash by.
+    let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,3000);function no(){i.onload=i.onerror=null;clearTimeout(t);show()}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(function(){stop();show()},20000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
     let error = `(g('e')?'&error='+encodeURIComponent(g('e').textContent):'')`;
     let session = `var l=Number('$(session-time-left-secs)')||0,b=(Number('$(bytes-in)')||0)+(Number('$(bytes-out)')||0),r=Number('$(remain-bytes-total)')||0,q=[['voucher',g('n').textContent],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number('$(uptime-secs)')||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);'$(radius8-14988)'.split('/').forEach(function(x,i){var k=parseInt(x);if(k)q.push([i?'down':'up','Up to '+(k<1000?k+' kbps':+(k/1000).toFixed(1)+' Mbps')])});if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
     let used = `<p>$(if session-time-left)Time left: $(session-time-left)<br>$(endif)Data used: $(bytes-in-nice) sent, $(bytes-out-nice) received</p>`;
@@ -359,6 +360,9 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 :if ([:typeof [:find $lb "http-pap"]] = "nil") do={ :set lb ($lb, "http-pap") }
 :if ([:typeof [:find $lb "mac"]] = "nil") do={ :set lb ($lb, "mac") }
 /ip hotspot profile set $prof use-radius=yes radius-interim-update=1m login-by=$lb${dns}
+# The Hotspot asks about a device once, when it first sees it. Forgetting one that stays outside makes it ask again, so a router
+# that was plugged in before it was paid for comes online by itself.
+/ip hotspot set $srv login-timeout=2m
 
 # A short address for guests: http://wifi.status opens the page with their time and data left. The portal's button uses
 # wifi.lan, because Aether opens only names that belong to a local network.
