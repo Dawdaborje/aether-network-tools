@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 (workspace)
+
+- 2026-12-24 — `microtik` 0.5.0: a connected guest opens `http://wifi.status` to see the time and data left. A router set up before needs its setup line once more.
+
 ## 0.4.0 (workspace)
 
 - 2026-12-24 — `grandstream` 0.2.0: lists the connected phones (name, address, Wi-Fi name, time connected) and reads the model and version of a GWN7664, which keeps them in another place than the driver looked.

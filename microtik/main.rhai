@@ -360,6 +360,12 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 :if ([:typeof [:find $lb "mac"]] = "nil") do={ :set lb ($lb, "mac") }
 /ip hotspot profile set $prof use-radius=yes radius-interim-update=1m login-by=$lb${dns}
 
+# A short address for guests: http://wifi.status opens the page with their time and data left. The portal's button uses
+# wifi.lan, because Aether opens only names that belong to a local network.
+:local at [:tostr [/ip hotspot profile get $prof hotspot-address]]
+:if ($at = "0.0.0.0") do={ :local own [/ip address find interface=[/ip hotspot get $srv interface] !disabled]; :if ([:len $own] > 0) do={ :set at [/ip address get [:pick $own 0] address]; :set at [:pick $at 0 [:find $at "/"]] } }
+:if ($at != "0.0.0.0") do={ :foreach n in={"wifi.status"; "wifi.lan"} do={ :if ([:len [/ip dns static find name=$n]] = 0) do={ /ip dns static add name=$n address=$at ttl=5m comment="halcyon" } else={ /ip dns static set [/ip dns static find name=$n] address=$at } } }
+
 # Walled garden: the portal and the payment pages.
 ${garden}
 ${bypass}# The router's own pages. Each opens the guest page of the portal, and works by itself when the portal does not answer.
