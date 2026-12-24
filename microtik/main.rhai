@@ -98,7 +98,7 @@ fn hotspot_pages(dir, portal) {
     // `show` brings the router's own page up: no answer, a failed picture, or a portal that stops answering on the way there.
     let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,3000);function no(){i.onload=i.onerror=null;clearTimeout(t);show()}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(show,8000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
     let error = `(g('e')?'&error='+encodeURIComponent(g('e').textContent):'')`;
-    let session = `var l=Number('$(session-time-left-secs)')||0,b=(Number('$(bytes-in)')||0)+(Number('$(bytes-out)')||0),r=Number('$(remain-bytes-total)')||0,q=[['voucher',g('n').textContent],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number('$(uptime-secs)')||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
+    let session = `var l=Number('$(session-time-left-secs)')||0,b=(Number('$(bytes-in)')||0)+(Number('$(bytes-out)')||0),r=Number('$(remain-bytes-total)')||0,q=[['voucher',g('n').textContent],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number('$(uptime-secs)')||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);'$(radius8-14988)'.split('/').forEach(function(x,i){var k=parseInt(x);if(k)q.push([i?'down':'up','Up to '+(k<1000?k+' kbps':+(k/1000).toFixed(1)+' Mbps')])});if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
     let used = `<p>$(if session-time-left)Time left: $(session-time-left)<br>$(endif)Data used: $(bytes-in-nice) sent, $(bytes-out-nice) received</p>`;
 
     page_file(dir, "login", "Wi-Fi",
@@ -365,6 +365,12 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 :local at [:tostr [/ip hotspot profile get $prof hotspot-address]]
 :if ($at = "0.0.0.0") do={ :local own [/ip address find interface=[/ip hotspot get $srv interface] !disabled]; :if ([:len $own] > 0) do={ :set at [/ip address get [:pick $own 0] address]; :set at [:pick $at 0 [:find $at "/"]] } }
 :if ($at != "0.0.0.0") do={ :foreach n in={"wifi.status"; "wifi.lan"} do={ :if ([:len [/ip dns static find name=$n]] = 0) do={ /ip dns static add name=$n address=$at ttl=5m comment="halcyon" } else={ /ip dns static set [/ip dns static find name=$n] address=$at } } }
+# Browsers try https first. Without a certificate the Hotspot takes that call and hangs up, and Chrome gives up; refused, it goes on to http.
+:if (($at != "0.0.0.0") and ([:typeof [:find $lb "https"]] = "nil")) do={
+:if ([:len [/ip firewall nat find comment="halcyon status"]] = 0) do={ /ip firewall nat add chain=pre-hotspot action=accept protocol=tcp dst-address=$at dst-port=443 comment="halcyon status" } else={ /ip firewall nat set [/ip firewall nat find comment="halcyon status"] dst-address=$at }
+:local on [/ip hotspot get $srv interface]
+:if ([:len [/ip firewall filter find comment="halcyon status"]] = 0) do={ :do { /ip firewall filter add chain=input action=reject reject-with=tcp-reset protocol=tcp dst-port=443 in-interface=$on comment="halcyon status" place-before=[:pick [/ip firewall filter find where !dynamic] 0] } on-error={ /ip firewall filter add chain=input action=reject reject-with=tcp-reset protocol=tcp dst-port=443 in-interface=$on comment="halcyon status" } }
+}
 
 # Walled garden: the portal and the payment pages.
 ${garden}

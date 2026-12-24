@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 (workspace)
+
+- 2026-12-24 — `microtik` 0.6.0: the status page passes on the guest's upload and download speed, and typing `wifi.status` without `http://` works in Chrome: the router now refuses https to that address instead of hanging up. A router set up before needs its setup line once more.
+
 ## 0.5.0 (workspace)
 
 - 2026-12-24 — `microtik` 0.5.0: a connected guest opens `http://wifi.status` to see the time and data left. A router set up before needs its setup line once more.

@@ -39,6 +39,8 @@ for name in pages:
 for name in ("login", "status", "logout", "error"):
     check("className='w'" in pages.get(name, "").split("<body")[0] and "i.onerror=no" in pages.get(name, ""), f"{name} waits behind Opening, and comes up when the portal fails")
 check("b.disabled=true" in pages.get("login", ""), "a second tap on Connect asks nothing")
+check("'$(radius8-14988)'.split('/')" in pages.get("status", ""), "the portal is told the guest's speed")
+check("dst-address=$at dst-port=443" in s and 'reject-with=tcp-reset protocol=tcp dst-port=443 in-interface=$on' in s, "https to the short address is refused, so browsers go on to http")
 check("erase-cookie=on" in pages.get("status", ""), "Log out also forgets the phone")
 if "--pages" in sys.argv:  # write them out, to open in a browser
     for name, html in pages.items():
