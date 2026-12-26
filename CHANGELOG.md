@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 (workspace)
+
+- 2026-12-24 — `microtik` 0.8.0: the status page passes on the device's MAC address, and for a subscriber's own router its voucher code. Fix: the router allowed one sign-in for each code, so the second phone of a voucher for two devices was refused, and a subscriber's router could stay offline after a pause. The setup now lifts that limit in the default Hotspot user profile (NetOps counts the devices). A router set up before needs its setup line once more; the code also needs the `aether-edge` of the same day.
+
 ## 0.7.0 (workspace)
 
 - 2026-12-24 — `microtik` 0.7.0: the Hotspot asks about a device that is not signed in again every two minutes (`login-timeout`). A subscriber's own router, subscribed or renewed while it is plugged in, comes online by itself. The router's own plain page no longer flashes by before a slow portal: a guest sees "Opening Wi-Fi…" for up to 20 seconds, and then one page or the other. A router set up before needs its setup line once more.

@@ -42,6 +42,7 @@ for name in ("login", "status", "logout", "error"):
 check("b.disabled=true" in pages.get("login", ""), "a second tap on Connect asks nothing")
 check("'$(radius8-14988)'.split('/')" in pages.get("status", ""), "the portal is told the guest's speed")
 check("dst-address=$at dst-port=443" in s and 'reject-with=tcp-reset protocol=tcp dst-port=443 in-interface=$on' in s, "https to the short address is refused, so browsers go on to http")
+check("'$(radius18)'" in pages.get("status", "") and "['mac','$(mac)']" in pages.get("status", ""), "the portal is told the voucher and the device's address")
 check("erase-cookie=on" in pages.get("status", ""), "Log out also forgets the phone")
 if "--pages" in sys.argv:  # write them out, to open in a browser
     for name, html in pages.items():
@@ -65,6 +66,7 @@ check("wifi.status" not in call("setup_script", dict(ok, hotspot_name="acme-wifi
 d = dict(ok); d["hotspot_name"] = "acme-wifi.example.com"
 check('login-by=$lb dns-name="acme-wifi.example.com"' in call("setup_script", d)[1]["script"], "the router gets its name")
 check("/ip hotspot set $srv login-timeout=2m" in call("setup_script", ok)[1]["script"], "a device that is not signed in is asked about again")
+check("find default=yes] shared-users=unlimited" in s and "addresses-per-mac=10" in s, "the router leaves counting devices to NetOps")
 check("dns-name" not in call("setup_script", ok)[1]["script"], "no name leaves the router's own")
 bad("hotspot_name", ['a" /x', ""], "script syntax in the name")
 d = dict(ok); d["write_password"] = "changechangechange12"
@@ -96,6 +98,8 @@ check(rc == 0 and a["attributes"] == {"Session-Timeout": 3600, "Mikrotik-Total-L
 check(call("reply_attributes", {"seconds_left": 0})[0] != 0, "refused: nothing left")
 check(call("reply_attributes", {})[1]["attributes"] == {"Acct-Interim-Interval": 60}, "unlimited has no limits")
 
+check(call("reply_attributes", {"code": "ABCD2345"})[1]["attributes"].get("Reply-Message") == "ABCD2345", "a router let on by its MAC is told its code")
+check(call("reply_attributes", {"code": "AB'+x()+"})[0] != 0, "refused: script syntax in the code")
 rc, d = call("disconnect", {"tunnel_ip": "10.88.0.2", "acct_session_id": "81c0001", "user_name": "ABCD2345"})
 check(rc == 0 and d["port"] == 3799 and d["attributes"]["Acct-Session-Id"] == "81c0001", f"disconnect: {d}")
 check(call("disconnect", {"tunnel_ip": "10.88.0.2"})[0] != 0, "refused: disconnect without a session id")
