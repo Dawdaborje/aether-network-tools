@@ -1,7 +1,7 @@
 [workspace]
 name = "example"
 label = "Example Plugin"
-version = "0.8.0"
+version = "0.9.0"
 description = "This is a short description of the plugin workspace."
 long_description = "This is a long description of the plugin workspace."
 authors = [{name = "Your Name", email = "your.email@example.com"}]

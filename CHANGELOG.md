@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 (workspace)
+
+- 2026-12-27 — `microtik` 0.9.0: `setup_script` takes `guest_range`, such as `10.20.0.0/22` (/16 to /24, private, not in 10.88); without it `10.5.50.0/24` as before. Running it again with another range moves the guest network, and it stops when the router already uses that range elsewhere.
+- Fix: guests could reach the owner's other networks behind the router when those used `10.` or `172.16.` to `172.31.` addresses; only `192.168.` was closed. All private networks are closed to guests now, but for the addresses in `guest_allow`. A router set up before needs its setup line once more.
+
 ## 0.8.0 (workspace)
 
 - 2026-12-24 — `microtik` 0.8.0: the status page passes on the device's MAC address, and for a subscriber's own router its voucher code. Fix: the router allowed one sign-in for each code, so the second phone of a voucher for two devices was refused, and a subscriber's router could stay offline after a pause. The setup now lifts that limit in the default Hotspot user profile (NetOps counts the devices). A router set up before needs its setup line once more; the code also needs the `aether-edge` of the same day.

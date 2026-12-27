@@ -22,7 +22,7 @@ Everything it adds is commented `halcyon`.
   `halcyon-change`, which can change settings. Without that choice the script removes the second one.
 - **Guest network.** With a chosen `bridge` and `interfaces`: the guest network is wired onto that existing bridge and only the interfaces you ticked (Wi-Fi
   radios, LAN ports) join it — whatever Hotspot the router already runs; ether1 (WAN) and anything unticked are left alone. Without them, only on a router with no
-  Hotspot: a `halcyon-guests` bridge (10.5.50.0/24), addresses, firewall rules that keep guests off the router and your own network, and all of the router's Wi-Fi,
+  Hotspot: a `halcyon-guests` bridge (10.5.50.0/24, or the range you chose), addresses, firewall rules that keep guests off the router and every private network behind it (10., 172.16. to 172.31. and 192.168.) but the addresses you allow, and all of the router's Wi-Fi,
   open, with the name you gave. Ports 3 and up join only when you asked for it; ports 1 and 2 never do.
 - **Devices you added in NetOps** may pass the sign-in page.
 - **The router's pages:** `login`, `alogin`, `status`, `logout` and `error` in `hotspot/` open the guest pages of your portal. When the

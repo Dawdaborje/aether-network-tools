@@ -54,6 +54,22 @@ private fn tunnel_address(v) {
     v
 }
 
+// The guest network's addresses from a range such as "10.20.4.0/22": the router has the first, phones get the tenth and up.
+private fn guest_addresses(v) {
+    let range = if v == () || v == "" { "10.5.50.0/24" } else { text(v, digits() + "./", 9, 18, "guest_range") };
+    let parts = range.split("/");
+    if parts.len() != 2 || parts[1].len() != 2 { fail("guest_range must look like 10.20.0.0/22"); }
+    let n = ipv4(parts[0], "guest_range");
+    let bits = parse_int(parts[1]);
+    if bits < 16 || bits > 24 { fail("guest_range must be from /16 to /24"); }
+    if !(n[0] == 10 || (n[0] == 172 && n[1] >= 16 && n[1] <= 31) || (n[0] == 192 && n[1] == 168)) { fail("guest_range must be a private range"); }
+    if n[0] == 10 && n[1] == 88 { fail("guest_range must not be inside 10.88.0.0/16, the tunnel's own"); }
+    let thirds = 1 << (24 - bits);
+    if n[3] != 0 || n[2] % thirds != 0 { fail("guest_range must start at the range's first address"); }
+    let net = `${n[0]}.${n[1]}`;
+    #{ range: range, bits: bits, first: parts[0], router: `${net}.${n[2]}.1`, pool: `${net}.${n[2]}.10-${net}.${n[2] + thirds - 1}.254` }
+}
+
 private fn port(v, what) {
     if type_of(v) != "i64" || v < 1 || v > 65535 { fail(`${what} must be a number from 1 to 65535`); }
     v
@@ -195,36 +211,94 @@ fn setup_line(input) {
     #{ line: `:do { ${run} } on-error={ :put "It did not work. Check that the internet cable is in port 1, then copy a new line in NetOps and try again." }` }
 }
 
+// Before the guest addresses are made: stop when another network of this router has them, and move a guest network that
+// an earlier script made with another range. A network that has its range already is left as it is.
+private fn guest_move(bridge, g) {
+    `:if ([:len [/ip address find interface="${bridge}" address=${g.router}/${g.bits}]] = 0) do={ :foreach a in=[/ip address find where interface!="${bridge}" !disabled] do={ :if (([/ip address get $a network] in ${g.range}) or (${g.first} in [/ip address get $a address])) do={ :put "The guest range ${g.range} is already used on this router. Choose another one in NetOps and run this again."; :error "halcyon: the guest range ${g.range} is already used on this router" } } }
+:local old [/ip address find where interface="${bridge}" comment="halcyon" address!="${g.router}/${g.bits}"]
+:if ([:len $old] > 0) do={
+:if ([:len [/ip address find interface="${bridge}" address=${g.router}/${g.bits}]] = 0) do={ /ip address set $old address=${g.router}/${g.bits} network=${g.first} } else={ /ip address remove $old }
+/ip pool set [/ip pool find name="halcyon-guests"] ranges=${g.pool}
+/ip dhcp-server network set [/ip dhcp-server network find comment="halcyon"] address=${g.range} gateway=${g.router} dns-server=${g.router}
+/ip firewall nat set [/ip firewall nat find comment="halcyon guests"] src-address=${g.range}
+/ip hotspot profile set [/ip hotspot profile find name="halcyon"] hotspot-address=${g.router}
+/ip dhcp-server lease remove [/ip dhcp-server lease find server="halcyon-guests" dynamic]
+}
+`
+}
+
 // The guest network's addresses, DHCP, NAT, firewall and Hotspot, all on `bridge`. Idempotent and safe beside an
 // existing Hotspot: each entry is found by its halcyon comment or the "halcyon" name before it is added. The guest
 // address is found by its address+interface, not its comment, so a guest IP the owner added by hand is adopted
 // (re-tagged "halcyon"), never a second /ip address add that aborts the import with "already have such address".
-private fn guest_wiring(bridge) {
-    `:if ([:len [/ip address find interface="${bridge}" address=10.5.50.1/24]] = 0) do={ /ip address add address=10.5.50.1/24 interface="${bridge}" comment="halcyon" } else={ /ip address set [/ip address find interface="${bridge}" address=10.5.50.1/24] comment="halcyon" }
-:if ([:len [/ip pool find name="halcyon-guests"]] = 0) do={ /ip pool add name="halcyon-guests" ranges=10.5.50.10-10.5.50.254 }
-:if ([:len [/ip dhcp-server network find address=10.5.50.0/24]] = 0) do={ /ip dhcp-server network add address=10.5.50.0/24 gateway=10.5.50.1 dns-server=10.5.50.1 comment="halcyon" }
+private fn guest_wiring(bridge, g) {
+    guest_move(bridge, g) + `:if ([:len [/ip address find interface="${bridge}" address=${g.router}/${g.bits}]] = 0) do={ /ip address add address=${g.router}/${g.bits} interface="${bridge}" comment="halcyon" } else={ /ip address set [/ip address find interface="${bridge}" address=${g.router}/${g.bits}] comment="halcyon" }
+:if ([:len [/ip pool find name="halcyon-guests"]] = 0) do={ /ip pool add name="halcyon-guests" ranges=${g.pool} }
+:if ([:len [/ip dhcp-server network find address=${g.range}]] = 0) do={ /ip dhcp-server network add address=${g.range} gateway=${g.router} dns-server=${g.router} comment="halcyon" }
 :if ([:len [/ip dhcp-server find name="halcyon-guests"]] = 0) do={ /ip dhcp-server add name="halcyon-guests" interface="${bridge}" address-pool="halcyon-guests" lease-time=1h disabled=no } else={ /ip dhcp-server set [/ip dhcp-server find name="halcyon-guests"] interface="${bridge}" disabled=no }
 /ip dns set allow-remote-requests=yes
-:if ([:len [/ip firewall nat find comment="halcyon guests"]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade src-address=10.5.50.0/24 comment="halcyon guests" }
+:if ([:len [/ip firewall nat find comment="halcyon guests"]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade src-address=${g.range} comment="halcyon guests" }
 :if ([:len [/ip firewall filter find comment="halcyon guests"]] = 0) do={
 /ip firewall filter add chain=input action=accept connection-state=established,related in-interface="${bridge}" comment="halcyon guests"
 /ip firewall filter add chain=forward action=accept connection-state=established,related in-interface="${bridge}" comment="halcyon guests"
 /ip firewall filter add chain=input action=accept protocol=udp in-interface="${bridge}" dst-port=53,67,64872-64875 comment="halcyon guests"
 /ip firewall filter add chain=input action=accept protocol=tcp in-interface="${bridge}" dst-port=53,64872-64875 comment="halcyon guests"
 /ip firewall filter add chain=input action=drop in-interface="${bridge}" comment="halcyon guests"
-/ip firewall filter add chain=forward action=drop in-interface="${bridge}" dst-address=192.168.0.0/16 comment="halcyon guests"
-/ip firewall filter add chain=forward action=drop in-interface="${bridge}" dst-address=10.88.0.0/16 comment="halcyon guests"
 :foreach r in=[/ip firewall filter find comment="halcyon guests"] do={ :do { /ip firewall filter move $r destination=[:pick [/ip firewall filter find where !dynamic and comment!="halcyon guests"] 0] } on-error={} }
 }
-:if ([:len [/ip hotspot profile find name="halcyon"]] = 0) do={ /ip hotspot profile add name="halcyon" hotspot-address=10.5.50.1 html-directory=hotspot login-by=cookie,http-chap,http-pap,mac }
+:if ([:len [/ip hotspot profile find name="halcyon"]] = 0) do={ /ip hotspot profile add name="halcyon" hotspot-address=${g.router} html-directory=hotspot login-by=cookie,http-chap,http-pap,mac }
 :if ([:len [/ip hotspot find name="halcyon"]] = 0) do={ /ip hotspot add name="halcyon" interface="${bridge}" address-pool="halcyon-guests" profile="halcyon" disabled=no } else={ /ip hotspot set [/ip hotspot find name="halcyon"] interface="${bridge}" disabled=no }
 `
+}
+
+// Guests reach the internet, and of the private networks behind the router only what the owner allowed; the tunnel never.
+// Made anew each time, new rules before the old ones go, so that a router set up earlier gets them and a changed list works.
+// They stand after the rule that lets answers pass: the owner may still open an access point's page.
+private fn guest_walls(bridge, allowed) {
+    let rule = `/ip firewall filter add chain=forward in-interface="${bridge}" comment="halcyon guests" place-before=$wall`;
+    let rules = `${rule} action=drop dst-address=10.88.0.0/16` + "\n";
+    for a in allowed { rules += `${rule} action=accept dst-address=${a}` + "\n"; }
+    rules += `:foreach n in={"10.0.0.0/8"; "172.16.0.0/12"; "192.168.0.0/16"} do={ ${rule} action=drop dst-address=$n }`;
+    `/ip firewall filter set [/ip firewall filter find where comment="halcyon guests"] in-interface="${bridge}"
+:if ([:len [/ip firewall filter find where comment="halcyon guests" chain="input" action="drop"]] = 0) do={ /ip firewall filter add chain=input action=drop in-interface="${bridge}" comment="halcyon guests" }
+:local wall [:pick [/ip firewall filter find where comment="halcyon guests" chain="input" action="drop"] 0]
+:local was [/ip firewall filter find where comment="halcyon guests" chain="forward" !connection-state]
+${rules}
+:if ([:len $was] > 0) do={ /ip firewall filter remove $was }
+`
+}
+
+// Private addresses guests may reach: "192.168.8.20" or "10.30.0.0/24".
+private fn guest_allowed(list) {
+    if list == () { return []; }
+    if type_of(list) != "array" || list.len() > 20 { fail("guest_allow must be a list of up to 20 addresses"); }
+    for v in list {
+        text(v, digits() + "./", 7, 18, "guest_allow");
+        let parts = v.split("/");
+        let n = ipv4(parts[0], "guest_allow");
+        let bits = 32;
+        if parts.len() > 1 {
+            text(parts[1], digits(), 1, 2, "guest_allow");
+            bits = parse_int(parts[1]);
+        }
+        // The largest range that is private from end to end.
+        let least = 33;
+        if n[0] == 10 { least = 8; }
+        if n[0] == 172 && n[1] / 16 == 1 { least = 12; }
+        if n[0] == 192 && n[1] == 168 { least = 16; }
+        if parts.len() > 2 || bits > 32 || bits < least {
+            fail("guest_allow must hold private addresses such as 192.168.8.20 or 10.30.0.0/24");
+        }
+    }
+    list
 }
 
 // A guest network. Two shapes. With `bridge` + `interfaces`: reuse the bridge the owner already made, whatever Hotspot
 // exists, and move only the interfaces they ticked onto it. Without: our own `halcyon-guests` bridge and an open Wi-Fi,
 // only for a router that has no Hotspot yet. Either way ether1 (WAN) and anything not chosen are left alone.
 private fn hotspot_part(input) {
+    let g = guest_addresses(input.guest_range);
+    let allowed = guest_allowed(input.guest_allow);
     let bridge = input.bridge;
     if type_of(bridge) == "string" && bridge != "" {
         let b = text(bridge, alnum() + "-_.", 1, 32, "bridge");
@@ -241,7 +315,7 @@ private fn hotspot_part(input) {
 `;
         }
         return `# A guest network on the bridge the owner chose. Safe to run again.
-${guest_wiring(b)}${moves}`;
+${guest_wiring(b, g)}${guest_walls(b, allowed)}${moves}`;
     }
     let wifi_name = input.wifi_name;
     let guest_ports = input.guest_ports;
@@ -250,15 +324,18 @@ ${guest_wiring(b)}${moves}`;
     let move = "{ :local p [/interface bridge port find interface=[/interface get $i name]]; :if ([:len $p] > 0) do={ /interface bridge port set $p bridge=\"halcyon-guests\" } else={ /interface bridge port add bridge=\"halcyon-guests\" interface=[/interface get $i name] comment=\"halcyon\" } }";
     let cables = "";
     if guest_ports == true { cables = `:foreach i in=[/interface find where type="ether" default-name!="ether1" default-name!="ether2"] do=${move}` + "\n"; }
-    `# A guest network, only when the router has no Hotspot yet.
+    // Only on a router whose guest network is ours, or that gets it now: any other Hotspot is left alone.
+    `:if (([:len [/ip hotspot find]] = 0) or ([:len [/interface bridge find name="halcyon-guests"]] > 0)) do={
+${guest_move("halcyon-guests", g)}}
+# A guest network, only when the router has no Hotspot yet.
 :if ([:len [/ip hotspot find]] = 0) do={
 :if ([:len [/interface bridge find name="halcyon-guests"]] = 0) do={ /interface bridge add name="halcyon-guests" comment="halcyon" }
-:if ([:len [/ip address find interface="halcyon-guests"]] = 0) do={ /ip address add address=10.5.50.1/24 interface="halcyon-guests" comment="halcyon" }
-:if ([:len [/ip pool find name="halcyon-guests"]] = 0) do={ /ip pool add name="halcyon-guests" ranges=10.5.50.10-10.5.50.254 }
-:if ([:len [/ip dhcp-server network find address=10.5.50.0/24]] = 0) do={ /ip dhcp-server network add address=10.5.50.0/24 gateway=10.5.50.1 dns-server=10.5.50.1 comment="halcyon" }
+:if ([:len [/ip address find interface="halcyon-guests"]] = 0) do={ /ip address add address=${g.router}/${g.bits} interface="halcyon-guests" comment="halcyon" }
+:if ([:len [/ip pool find name="halcyon-guests"]] = 0) do={ /ip pool add name="halcyon-guests" ranges=${g.pool} }
+:if ([:len [/ip dhcp-server network find address=${g.range}]] = 0) do={ /ip dhcp-server network add address=${g.range} gateway=${g.router} dns-server=${g.router} comment="halcyon" }
 :if ([:len [/ip dhcp-server find name="halcyon-guests"]] = 0) do={ /ip dhcp-server add name="halcyon-guests" interface="halcyon-guests" address-pool="halcyon-guests" lease-time=1h disabled=no }
 /ip dns set allow-remote-requests=yes
-:if ([:len [/ip firewall nat find comment="halcyon guests"]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade src-address=10.5.50.0/24 comment="halcyon guests" }
+:if ([:len [/ip firewall nat find comment="halcyon guests"]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade src-address=${g.range} comment="halcyon guests" }
 # Guests may ask the router for names, and may not reach the router itself or the owner's own network. Answers may pass:
 # the router asks the access points for their figures, and the owner opens their pages.
 :if ([:len [/ip firewall filter find comment="halcyon guests"]] = 0) do={
@@ -267,15 +344,15 @@ ${guest_wiring(b)}${moves}`;
 /ip firewall filter add chain=input action=accept protocol=udp in-interface="halcyon-guests" dst-port=53,67,64872-64875 comment="halcyon guests"
 /ip firewall filter add chain=input action=accept protocol=tcp in-interface="halcyon-guests" dst-port=53,64872-64875 comment="halcyon guests"
 /ip firewall filter add chain=input action=drop in-interface="halcyon-guests" comment="halcyon guests"
-/ip firewall filter add chain=forward action=drop in-interface="halcyon-guests" dst-address=192.168.0.0/16 comment="halcyon guests"
-/ip firewall filter add chain=forward action=drop in-interface="halcyon-guests" dst-address=10.88.0.0/16 comment="halcyon guests"
 :foreach r in=[/ip firewall filter find comment="halcyon guests"] do={ :do { /ip firewall filter move $r destination=[:pick [/ip firewall filter find where !dynamic and comment!="halcyon guests"] 0] } on-error={} }
 }
-/ip hotspot profile add name="halcyon" hotspot-address=10.5.50.1 html-directory=hotspot login-by=cookie,http-chap,http-pap,mac
+/ip hotspot profile add name="halcyon" hotspot-address=${g.router} html-directory=hotspot login-by=cookie,http-chap,http-pap,mac
 /ip hotspot add name="halcyon" interface="halcyon-guests" address-pool="halcyon-guests" profile="halcyon" disabled=no
 :do { :foreach i in=[/interface find where type="wifi"] do=${move}; /interface wifi set [/interface wifi find] configuration.ssid="${ssid}" configuration.mode=ap security.authentication-types="" disabled=no } on-error={}
 :do { :foreach i in=[/interface find where type="wlan"] do=${move}; /interface wireless security-profiles add name="halcyon-open" mode=none; /interface wireless set [/interface wireless find] ssid="${ssid}" mode=ap-bridge security-profile="halcyon-open" disabled=no } on-error={}
 ${cables}}
+:if ([:len [/interface bridge find name="halcyon-guests"]] > 0) do={
+${guest_walls("halcyon-guests", allowed)}}
 `
 }
 

@@ -153,6 +153,34 @@ check(call("setup_script", cbd)[1]["script"] == cb, "same chosen-bridge input gi
 check(call("setup_script", {**cbd, "interfaces": ['wifi1-5G" /user add']})[0] != 0, "an interface name cannot carry commands")
 check(call("setup_script", {**cbd, "interfaces": []})[0] != 0, "at least one interface is required")
 
+# The guest network's addresses are the owner's to choose, on their own bridge or on ours.
+for shape in ({"bridge": "bridge_hostpot", "interfaces": ["ether2"]}, {"wifi_name": "Coast"}):
+    rc, out = call("setup_script", {**ok, **shape, "guest_range": "10.20.4.0/22"})
+    g = out["script"] if rc == 0 else str(out)
+    for needle in ("address=10.20.4.1/22", "ranges=10.20.4.10-10.20.7.254", "network add address=10.20.4.0/22 gateway=10.20.4.1 dns-server=10.20.4.1",
+                   "src-address=10.20.4.0/22", "hotspot-address=10.20.4.1"):
+        check(needle in g, f"the chosen range is used: {needle}")
+    check("10.5.50" not in g, "nothing of the usual range is left")
+    check(call("setup_script", {**ok, **shape, "guest_range": ""})[1] == call("setup_script", {**ok, **shape})[1], "an empty range is the usual one")
+    check("ranges=10.5.50.10-10.5.50.254" in call("setup_script", {**ok, **shape})[1]["script"], "the usual range")
+for r, last in (("172.16.0.0/16", "172.16.255.254"), ("192.168.40.0/24", "192.168.40.254")):
+    check(f"-{last} " in call("setup_script", {**cbd, "guest_range": r})[1]["script"], f"{r} ends at {last}")
+for r in ("10.88.0.0/16", "10.88.3.0/24", "8.8.8.0/24", "172.32.0.0/16", "192.169.0.0/24", "10.0.0.0/8", "10.20.0.0/25", "10.20.1.0/22",
+          "10.20.0.0", "10.20.0.0/", "10.20.0.0/24/2", '10.20.0.0/24" /user add', "300.1.1.0/24"):
+    check(call("setup_script", {**cbd, "guest_range": r})[0] != 0, f"refused as a guest range: {r}")
+
+# Guests reach no private network behind the router but what the owner allows, on a new router and on one set up earlier.
+for shape, on in (({"bridge": "bridge_hostpot", "interfaces": ["ether2"]}, "bridge_hostpot"), ({"wifi_name": "Coast"}, "halcyon-guests")):
+    g = call("setup_script", {**ok, **shape, "guest_allow": ["192.168.8.20", "10.30.0.0/24"]})[1]["script"]
+    order = [g.find(x) for x in ("chain=input action=drop in-interface", "action=drop dst-address=10.88.0.0/16", "action=accept dst-address=192.168.8.20\n", "action=accept dst-address=10.30.0.0/24\n",
+                                 '{"10.0.0.0/8"; "172.16.0.0/12"; "192.168.0.0/16"}', "/ip firewall filter remove $was")]
+    check(-1 not in order and order == sorted(order), f"the tunnel is closed, then the exceptions, then the rest, on {on}: {order}")
+    check(f'chain=forward in-interface="{on}" comment="halcyon guests" place-before=$wall action=drop' in g, f"on the guest network only: {on}")
+    g = call("setup_script", {**ok, **shape})[1]["script"]
+    check("action=accept dst-address" not in g and '"172.16.0.0/12"' in g, "nothing is allowed unless asked")
+for a in ("8.8.8.8", "0.0.0.0/0", "10.0.0.0/7", "172.16.0.0/11", "192.168.0.0/15", "10.1.1.1/33", "10.1.1.1/", "10.1.1.1/8/8", '10.1.1.1" /user add', "10.1.1"):
+    check(call("setup_script", {**cbd, "guest_allow": [a]})[0] != 0, f"refused as an exception: {a}")
+
 # Admin devices log in by MAC and are redirected to Aether.
 check("login-by=cookie,http-chap,http-pap,mac" in cb, "profile_allows_mac_login: the halcyon profile is created with MAC login")
 check(':if ([:typeof [:find $lb "mac"]] = "nil")' in s, "an existing Hotspot profile is given MAC login too")
