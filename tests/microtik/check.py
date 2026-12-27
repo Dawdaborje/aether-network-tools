@@ -27,7 +27,9 @@ s = out["script"] if rc == 0 else ""
 for needle in ['/interface wireguard add name="halcyon"', "use-radius=yes", "timeout=3s", "check-certificate=yes",
                "allowed-address=10.88.0.1/32", 'dst-host="*.modempay.com"', "login.html", "alogin.html", "url=\\$(link-status)"]:
     check(needle in s, f"script has {needle}")
-check(s.count('dst-host="portal.example.com"') == 2, "walled-garden hosts are not repeated")  # find + add
+check(s.count('dst-host="portal.example.com"') == 4, "walled-garden hosts are not repeated")  # find + add, http and https
+check('walled-garden ip add dst-host="portal.example.com" action=accept' in s and 'walled-garden ip add dst-host="*.' not in s
+      and 'name="modempay.com" type=FWD match-subdomain=yes address-list="halcyon-open"' in s, "the portal and payment sites open over https before sign-in")
 check("${" not in s and "\\$(link-login-only)" in s, "Hotspot variables are escaped for RouterOS")
 check("name='username'" in s and "this.password.value=this.username.value" in s and "No code? Buy one online" in s, "the login page has a code box and a link to the portal")
 # The five pages as RouterOS stores them: what stands between the quotes, with the backslashes resolved.
@@ -114,6 +116,7 @@ check(call("describe", {})[1]["vendor"] == "MikroTik", "describe")
 # One line to paste, and the guest network for a router that has none.
 line_in = {k: ok[k] for k in ("router_id", "enrol_url", "enrol_token", "enrol_code")}
 rc, out = call("setup_line", line_in)
+check(rc == 0 and out["line"].index("on-error") < out["line"].index("}; $f;"), "a script that stops shows its own error, not the download's")
 line = out["line"] if rc == 0 else str(out)
 check(rc == 0 and "\n" not in line and "?" not in line, "the setup line is one line, without the key that opens help")
 body = re.search(r'http-data="((?:[^"\\]|\\.)*)"', line)

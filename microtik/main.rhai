@@ -106,14 +106,14 @@ fn page_file(dir, name, title, body, code) {
 `
 }
 
-// The pages the router serves itself. `$(…)` are its own values. A picture of the portal that loads within 3 seconds shows
+// The pages the router serves itself. `$(…)` are its own values. A picture of the portal that loads within 8 seconds (a slow line needs four or five round trips) shows
 // that the portal is up, and only then the guest is sent there. What the portal is told about a session stands after the `#`,
 // so it never leaves the phone.
 fn hotspot_pages(dir, portal) {
     let base = `https://${portal}/web/portal`;
     // `show` brings the router's own page up: no answer, a failed picture, or a portal that stops answering on the way there.
     // `stop` ends the trip first: else a slow portal still arrives, and the guest sees the router's page flash by.
-    let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,3000);function no(){i.onload=i.onerror=null;clearTimeout(t);show()}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(function(){stop();show()},20000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
+    let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,8000);function no(){i.onload=i.onerror=null;clearTimeout(t);show()}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(function(){stop();show()},20000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
     let error = `(g('e')?'&error='+encodeURIComponent(g('e').textContent):'')`;
     let session = `var l=Number('$(session-time-left-secs)')||0,b=(Number('$(bytes-in)')||0)+(Number('$(bytes-out)')||0),r=Number('$(remain-bytes-total)')||0,q=[['voucher',(/^[A-Z0-9]{8}$/.exec('$(radius18)')||[g('n').textContent])[0]],['mac','$(mac)'],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number('$(uptime-secs)')||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);'$(radius8-14988)'.split('/').forEach(function(x,i){var k=parseInt(x);if(k)q.push([i?'down':'up','Up to '+(k<1000?k+' kbps':+(k/1000).toFixed(1)+' Mbps')])});if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
     let used = `<p>$(if session-time-left)Time left: $(session-time-left)<br>$(endif)Data used: $(bytes-in-nice) sent, $(bytes-out-nice) received</p>`;
@@ -207,8 +207,9 @@ fn setup_line(input) {
     let code = text(input.enrol_code, alnum(), 8, 64, "enrol_code");
     let body = `{\"op\":\"script\",\"router\":\"${id}\",\"code\":\"${code}\"}`;
     let get = `/tool fetch url="${url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${token}" http-data="${body}" check-certificate=yes output=user as-value`;
-    let run = `:local r [${get}]; :local d [:deserialize from=json value=($r->"data")]; :local f [:parse ($d->"script")]; $f; :put "Done. Look at the NetOps page."`;
-    #{ line: `:do { ${run} } on-error={ :put "It did not work. Check that the internet cable is in port 1, then copy a new line in NetOps and try again." }` }
+    // Only the download has words of its own for a failure. The script runs outside them, so the router prints what stopped it.
+    let load = `:local r [${get}]; :local d [:deserialize from=json value=($r->"data")]; :set f [:parse ($d->"script")]`;
+    #{ line: `{ :local f; :do { ${load} } on-error={ :error "The router could not get its setup. Check its internet cable, then copy a new line in NetOps and try again." }; $f; :put "Done. Look at the NetOps page." }` }
 }
 
 // Before the guest addresses are made: stop when another network of this router has them, and move a guest network that
@@ -235,6 +236,8 @@ private fn guest_wiring(bridge, g) {
     guest_move(bridge, g) + `:if ([:len [/ip address find interface="${bridge}" address=${g.router}/${g.bits}]] = 0) do={ /ip address add address=${g.router}/${g.bits} interface="${bridge}" comment="halcyon" } else={ /ip address set [/ip address find interface="${bridge}" address=${g.router}/${g.bits}] comment="halcyon" }
 :if ([:len [/ip pool find name="halcyon-guests"]] = 0) do={ /ip pool add name="halcyon-guests" ranges=${g.pool} }
 :if ([:len [/ip dhcp-server network find address=${g.range}]] = 0) do={ /ip dhcp-server network add address=${g.range} gateway=${g.router} dns-server=${g.router} comment="halcyon" }
+# An interface has room for one DHCP server: the one the owner already made on this bridge is taken over.
+:if ([:len [/ip dhcp-server find name="halcyon-guests"]] = 0) do={ :local own [/ip dhcp-server find interface="${bridge}"]; :if ([:len $own] > 0) do={ /ip dhcp-server set $own name="halcyon-guests" address-pool="halcyon-guests" lease-time=1h } }
 :if ([:len [/ip dhcp-server find name="halcyon-guests"]] = 0) do={ /ip dhcp-server add name="halcyon-guests" interface="${bridge}" address-pool="halcyon-guests" lease-time=1h disabled=no } else={ /ip dhcp-server set [/ip dhcp-server find name="halcyon-guests"] interface="${bridge}" disabled=no }
 /ip dns set allow-remote-requests=yes
 :if ([:len [/ip firewall nat find comment="halcyon guests"]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade src-address=${g.range} comment="halcyon guests" }
@@ -398,6 +401,15 @@ fn setup_script(input) {
     let garden = "";
     for h in hosts {
         garden += `:if ([:len [/ip hotspot walled-garden find comment="halcyon" dst-host="${h}"]] = 0) do={ /ip hotspot walled-garden add dst-host="${h}" action=allow comment="halcyon" }` + "\n";
+        // The list above only knows plain http. For https the router must know the addresses themselves: it looks a full name up,
+        // and for `*.name` it keeps each address that a phone gets when it asks for one of those names.
+        if h.starts_with("*.") {
+            let domain = h.sub_string(2);
+            garden += `:if ([:len [/ip dns static find comment="halcyon" name="${domain}" type=FWD]] = 0) do={ /ip dns static add name="${domain}" type=FWD match-subdomain=yes address-list="halcyon-open" comment="halcyon" }
+:if ([:len [/ip hotspot walled-garden ip find comment="halcyon" dst-address-list="halcyon-open"]] = 0) do={ /ip hotspot walled-garden ip add dst-address-list="halcyon-open" action=accept comment="halcyon" }` + "\n";
+        } else {
+            garden += `:if ([:len [/ip hotspot walled-garden ip find comment="halcyon" dst-host="${h}"]] = 0) do={ /ip hotspot walled-garden ip add dst-host="${h}" action=accept comment="halcyon" }` + "\n";
+        }
     }
 
     // Switches and access points behind the Hotspot pass the sign-in wall, or they could not reach their own tunnel.

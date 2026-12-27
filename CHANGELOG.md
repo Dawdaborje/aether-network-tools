@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 (workspace)
+
+- 2026-12-27 — `microtik` 0.9.1: when the setup stops on a router, its Terminal shows what stopped it. Every failure said "It did not work. Check that the internet cable is in port 1" before; now only a failed download has words of its own.
+- Fix: the setup stopped on a router whose guest bridge already had a DHCP server. It takes that one over now, as it does with the bridge's address.
+- Fix: phones showed the router's own plain page instead of the guest pages. Before signing in they could open the portal and the payment sites over http only, not https. The plain page also waits 8 seconds for the portal now, not 3: a slow internet line needs more. Run the setup line again on each router.
+
 ## 0.9.0 (workspace)
 
 - 2026-12-27 — `microtik` 0.9.0: `setup_script` takes `guest_range`, such as `10.20.0.0/22` (/16 to /24, private, not in 10.88); without it `10.5.50.0/24` as before. Running it again with another range moves the guest network, and it stops when the router already uses that range elsewhere.
