@@ -17,12 +17,13 @@ private fn version_oid() { "1.3.6.1.4.1.42397.1.3.1.4.0" }
 private fn clients_oid() { "1.3.6.1.4.1.42397.1.1.1.3.1.1" }
 // A GWN7664 with firmware 1.0.27.20 keeps them elsewhere (read from a real one, 2026-12-24).
 private fn own(n) { `1.3.6.1.4.1.42397.1.1.2.${n}.0` }
-// Its phones, one column each: 2 MAC, 3 address, 5 Wi-Fi name, 7 time connected (1/100 s), 9 name.
+// Its phones, one column each: MAC, address, radio, Wi-Fi name, signal, time connected (1/100 s), one more, name. A GWN7664 starts at column 2,
+// a GWN7630LR with firmware 1.0.25.42 at column 1 (read from a real one, 2026-12-28).
 private fn phone(n) { `1.3.6.1.4.1.42397.1.1.3.3.1.${n}` }
 
 fn snmp_questions(input) {
     #{ oids: [system(1), system(3), system(5), "1.3.6.1.2.1.2.1.0", model_oid(), version_oid(), own(1), own(4)],
-       lists: [phone(2), phone(3), phone(5), phone(7), phone(9), clients_oid()] }
+       lists: [phone(1), phone(2), phone(3), phone(4), phone(5), phone(6), phone(7), phone(8), phone(9), clients_oid()] }
 }
 
 // The columns are read one after the other: one of another length changed in between, so it is left out.
@@ -31,21 +32,26 @@ private fn cell(column, rows, i) {
     column[i]
 }
 
+private fn has_macs(column) { type_of(column) == "array" && column.len() > 0 && column[0].len() == 17 && column[0][2] == ':' }
+
 // The phones on the access point.
 private fn phones(a) {
     let rows = [];
-    let macs = a[phone(2)];
+    let at = if has_macs(a[phone(1)]) { 1 } else { 2 };
+    let macs = a[phone(at)];
     if type_of(macs) != "array" { return rows; }
     let n = macs.len();
     for (mac, i) in macs {
         let row = #{ mac: mac };
-        let address = cell(a[phone(3)], n, i);
+        let address = cell(a[phone(at + 1)], n, i);
         if address != () { row.address = address; }
-        let wifi = cell(a[phone(5)], n, i);
+        let wifi = cell(a[phone(at + 3)], n, i);
         if wifi != () { row.port = wifi; }
-        let name = cell(a[phone(9)], n, i);
+        let name = cell(a[phone(at + 7)], n, i);
         if name != () { row.name = name; }
-        let time = cell(a[phone(7)], n, i);
+        let signal = cell(a[phone(at + 4)], n, i);
+        if signal != () { try { row.signal = parse_int(signal); } catch { } }
+        let time = cell(a[phone(at + 5)], n, i);
         if time != () { try { row.seconds = parse_int(time) / 100; } catch { } }
         rows.push(row);
     }

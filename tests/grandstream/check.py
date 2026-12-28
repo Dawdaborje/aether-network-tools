@@ -16,7 +16,7 @@ G = "1.3.6.1.4.1.42397.1.1."
 col = lambda n: f"{G}3.3.1.{n}"
 old = G + "1.3.1.1"
 asked = call("snmp_questions", {})
-assert asked["lists"] == [col(2), col(3), col(5), col(7), col(9), old], asked["lists"]
+assert asked["lists"] == [*map(col, range(1, 10)), old], asked["lists"]
 
 # As a GWN7664 answered; the second phone gives no name.
 a = {G + "2.1.0": "GWN7664", G + "2.4.0": "1.0.27.20\\00", old: [],
@@ -28,6 +28,10 @@ assert h["wifi"] == [{"mac": "02:00:00:00:00:01", "address": "10.5.50.252", "por
 assert call("health", {"answers": {**a, G + "2.4.0": "1.0\0"}})["version"] == "1.0"
 # A phone left between two columns: no name is better than another phone's name.
 assert all("name" not in p for p in call("health", {"answers": {**a, col(9): ["Phone"]}})["wifi"])
+# As a GWN7630LR answered: the same table, one column earlier, with the radio's address in column 3.
+b = {G + "2.1.0": "GWN7630LR", G + "2.4.0": "1.0.25.42\\00", old: [], col(1): ["02:00:00:00:00:01"], col(2): ["10.10.0.119"], col(3): ["02:00:00:00:00:82"], col(4): ["Free Wi-Fi"],
+     col(5): ["-71"], col(6): ["192000"], col(7): [""], col(8): ["Redmi"], col(9): ["Android"]}
+assert call("health", {"answers": b})["wifi"] == [{"mac": "02:00:00:00:00:01", "address": "10.10.0.119", "port": "Free Wi-Fi", "signal": -71, "seconds": 1920, "name": "Redmi"}]
 h = call("health", {"answers": {old: ["x", "y"], col(2): []}})
 assert h["clients"] == 2 and "wifi" not in h, "other firmware is still counted"
 assert call("health", {"answers": {**a, **{col(n): [] for n in (2, 3, 5, 7, 9)}}})["clients"] == 0
