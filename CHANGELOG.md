@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 (workspace)
+
+- 2026-12-28: `microtik` 0.12.0: **voucher codes work while the server is away.** `setup_script` takes `codes_key` and leaves a job on the router
+  (`halcyon-codes`, every 30 seconds) that keeps NetOps' codes as switched-off Hotspot accounts. After two questions without an answer, or when NetOps says the
+  tunnel is down, it switches them on, with each code's own time, data, speed and devices. When the server is back it switches them off and tells what was used;
+  guests stay online. The router's sign-in page now takes a code in small letters or with a dash.
+
 ## 0.11.0 (workspace)
 
 - 2026-12-28: `microtik` 0.11.0: **the router's own pages have the owner's design.** `setup_script` takes `guest_pages`; the router then fetches the design as a file

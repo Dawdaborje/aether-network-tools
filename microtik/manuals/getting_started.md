@@ -30,6 +30,9 @@ Everything it adds is commented `halcyon`.
   design made in Halcyon, which the router keeps in `halcyon-….json` and `halcyon.js`; without those they are plain.
   Each old page is kept beside it with `.orig` at the end.
 
+- **Voucher codes for when the server is away:** the job `halcyon-codes` keeps them as Hotspot users with a comment that begins with `halcyon,`. They are
+  switched off while the server answers; do not switch them on yourself, or NetOps no longer sees those guests until they leave.
+
 Local Hotspot users keep working.
 
 ## How to run it

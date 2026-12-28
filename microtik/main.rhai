@@ -127,7 +127,7 @@ fn hotspot_pages(dir, portal, mark) {
     let used = state + `<p>$(if session-time-left)Time left: $(session-time-left)<br>$(endif)Data used: $(bytes-in-nice) sent, $(bytes-out-nice) received</p>`;
 
     page_file(dir, "login", "Wi-Fi",
-        `<h2>Wi-Fi</h2>$(if error)<p id='e'>$(error)</p>$(endif)<form action='$(link-login-only)' method='post' onsubmit='this.password.value=this.username.value;var b=this.querySelector("button"),t=b.textContent;b.disabled=true;b.textContent="Loading&hellip;";setTimeout(function(){b.disabled=false;b.textContent=t},15000)'><input type='hidden' name='dst' value='$(link-status)'><input id='c' name='username' placeholder='Your code' aria-label='Your code' autocapitalize='characters' autocomplete='off' style='width:100%;padding:.6em;font-size:1.1em;box-sizing:border-box'><input type='hidden' name='password'><button style='width:100%;margin-top:.6em;padding:.6em;font-size:1.1em'>Connect</button></form><p><a id='h' href="${base}/buy?login=$(link-login-only-esc)%3Fpmac%3D$(mac)&dst=$(link-orig-esc)">No code? Buy one online</a></p>`,
+        `<h2>Wi-Fi</h2>$(if error)<p id='e'>$(error)</p>$(endif)<form action='$(link-login-only)' method='post' onsubmit='var u=this.username,n=u.value.replace(/[\s-]/g,"").toUpperCase();if(/^[A-Z2-9]{8}$/.test(n))u.value=n;this.password.value=u.value;var b=this.querySelector("button"),t=b.textContent;b.disabled=true;b.textContent="Loading&hellip;";setTimeout(function(){b.disabled=false;b.textContent=t},15000)'><input type='hidden' name='dst' value='$(link-status)'><input id='c' name='username' placeholder='Your code' aria-label='Your code' autocapitalize='characters' autocomplete='off' style='width:100%;padding:.6em;font-size:1.1em;box-sizing:border-box'><input type='hidden' name='password'><button style='width:100%;margin-top:.6em;padding:.6em;font-size:1.1em'>Connect</button></form><p><a id='h' href="${base}/buy?login=$(link-login-only-esc)%3Fpmac%3D$(mac)&dst=$(link-orig-esc)">No code? Buy one online</a></p>`,
         `${load}<script>${visit}go(g('h').href.replace('/portal/buy?','/portal?')+${error});${dress.call("login")}</script>`)
     // The page after every login, a remembered phone's automatic one too. The stock page sends guests to the address their
     // phone first asked for, which is usually its own connection check; this one opens the status page.
@@ -174,7 +174,7 @@ if(r=='code'){if(!f)return;var l=document.createElement('label'),c=g('c'),k=f.qu
 l.htmlFor='c';l.textContent=e.dataset.label;c.removeAttribute('style');c.removeAttribute('placeholder');c.removeAttribute('aria-label');k.removeAttribute('style');k.textContent=e.dataset.button;
 f.insertBefore(l,c);e.parentNode.replaceChild(f,e)}
 else if(!m)e.parentNode.removeChild(e);
-else if(r=='error'){e.textContent=/radius/i.test(m.textContent)?'Codes cannot be checked right now. Please try again in a few minutes.':m.textContent;e.hidden=false}
+else if(r=='error'){e.textContent=/radius/i.test(m.textContent)?'This code is not known here, or cannot be checked right now. Look at it once more, or try again in a few minutes.':m.textContent;e.hidden=false}
 else e.href=m.href});
 if(v){read();draw();if(on){setInterval(draw,1000);setInterval(fresh,10000)}}
 }).catch(function(){})}`
@@ -289,6 +289,129 @@ private fn update_job(input, enrol_url, enrol_token, id) {
     let set = `interval=10s disabled=no policy=ftp,reboot,read,write,policy,test,password,sensitive on-event="${quoted(job)}"`;
     `# NetOps sends later changes itself, through the tunnel.
 :if ([:len ${have}] = 0) do={ /system scheduler add name="halcyon-update" comment="halcyon" ${set} } else={ /system scheduler set ${have} ${set} }
+`
+}
+
+// Voucher codes while the server is away. The router keeps the codes that work here as its own Hotspot accounts, switched off: as
+// long as they are off it asks the server about every code. This job asks NetOps every 30 seconds. When nobody answers twice in a
+// row, or NetOps says the tunnel is down, it switches them on. Afterwards they go off again, which leaves the guests on them
+// online, and it tells NetOps what each has used until the guest is gone, 60 guests at a time. An account's comment is
+// `halcyon,<first use>,<expires>,<duration>,<the code's limits as they were sent>`, in seconds since 1970.
+private fn codes_job(enrol_url, enrol_token, id, key) {
+    let fetch = `/tool fetch url="${enrol_url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${enrol_token}" check-certificate=yes output=user as-value duration=20s`;
+    let who = `{\"op\":\"codes\",\"router\":\"${id}\",\"key\":\"${key}\"`;
+    let job = `:global halcyonC
+:global halcyonM
+:if ([:typeof $halcyonC] != "array") do={ :set halcyonC {"fails"=0;"run"=0;"busy"=0;"mark"="";"skip"=0} }
+:if ([:typeof $halcyonM] != "array") do={ :set halcyonM [:toarray ""] }
+:local now [:tonum [:timestamp]]
+:local since ($now - ($halcyonC->"busy"))
+:if (($since < 0) or ($since > 180)) do={
+:set ($halcyonC->"busy") $now
+:onerror oops in={
+:local away ([:len [/ip hotspot user find where comment~"^halcyon," and !disabled]] > 0)
+:local here [:toarray ""]
+:foreach a in=[/ip hotspot active find where !radius] do={ :onerror e in={
+:local s [/ip hotspot active get $a]
+:local u ($s->"user")
+:local n {[:tonum ($s->"uptime")];($s->"bytes-in");($s->"bytes-out")}
+:if ([:typeof ($here->$u)] = "array") do={ :local o ($here->$u); :set n {(($o->0)+($n->0));(($o->1)+($n->1));(($o->2)+($n->2))} }
+:set ($here->$u) $n
+:set ($halcyonM->$u) (($s->"mac-address") . "\",\"ip\":\"" . ($s->"address"))
+} do={} }
+:local used ""
+:local told [:toarray ""]
+:local seen 0
+:foreach u in=[/ip hotspot user find where comment~"^halcyon,"] do={
+:local s [/ip hotspot user get $u]
+:local code ($s->"name")
+:local live ($here->$code)
+:local inUse ([:typeof $live] = "array")
+:local up [:tonum ($s->"uptime")]
+:if ($inUse or ($up > 0)) do={
+:local c [:toarray ($s->"comment")]
+:local first [:tonum ($c->1)]
+:local ends [:tonum ($c->2)]
+:local secs $up
+:local got ($s->"bytes-in")
+:local sent ($s->"bytes-out")
+:if ($inUse) do={ :set secs ($secs + ($live->0)); :set got ($got + ($live->1)); :set sent ($sent + ($live->2)) }
+:if ($first = 0) do={
+:set first ($now - $secs)
+:if (($ends = 0) and ([:tonum ($c->3)] > 0)) do={ :set ends ($first + [:tonum ($c->3)]) }
+/ip hotspot user set $u comment=("halcyon," . $first . "," . $ends . [:pick ($s->"comment") [:find ($s->"comment") "," [:find ($s->"comment") "," 8]] 200])
+}
+:if (($ends > 0) and ($now >= $ends)) do={ /ip hotspot user set $u disabled=yes; /ip hotspot active remove [/ip hotspot active find where user=$code and !radius] }
+:set seen ($seen + 1)
+:if (($seen > ($halcyonC->"skip")) and ([:len $told] < 60)) do={
+:if ([:len $used] > 0) do={ :set used ($used . ",") }
+:set used ($used . "{\"code\":\"c" . $code . "\",\"since\":" . $first . ",\"secs\":" . $secs . ",\"in\":" . $got . ",\"out\":" . $sent . ",\"on\":" . [:tostr $inUse] . ",\"mac\":\"" . ($halcyonM->$code) . "\"}")
+:set ($told->$code) $up
+}
+}
+}
+:local list ((($halcyonC->"run") % 10) = 0)
+:local d
+:local ok false
+:onerror e in={
+:local r [${fetch} http-data=("${who},\"used\":[" . $used . "],\"list\":" . [:tostr $list] . ",\"mark\":\"" . ($halcyonC->"mark") . "\"}")]
+:set d [:deserialize from=json value=($r->"data")]
+:set ok true
+:set ($halcyonC->"fails") 0
+} do={ :if ([:typeof [:find $e "Status 4"]] = "nil") do={ :set ($halcyonC->"fails") (($halcyonC->"fails") + 1) } else={ :log warning "halcyon: NetOps does not give this router its codes: $e" } }
+:local want (($halcyonC->"fails") >= 2)
+:if ($ok) do={ :set want ($d->"away") } else={ :if ($away) do={ :set want true } }
+:if ($want and !$away) do={ :log warning "halcyon: the server is away, voucher codes are checked here"; :foreach u in=[/ip hotspot user find where comment~"^halcyon,"] do={ :local ends [:tonum ([:toarray [/ip hotspot user get $u comment]]->2)]; :if (($ends = 0) or ($now < $ends)) do={ :if ($ends > 0) do={ /ip hotspot user set $u disabled=no limit-uptime=[:totime ($ends - $now + [:tonum [/ip hotspot user get $u uptime]])] } else={ /ip hotspot user set $u disabled=no } } } }
+:if (!$want and $away) do={ :log warning "halcyon: the server is back"; /ip hotspot user set [/ip hotspot user find where comment~"^halcyon,"] disabled=yes }
+:if ($ok) do={
+:foreach c in=($d->"drop") do={ :local n [:pick $c 1 20]; /ip hotspot user set [/ip hotspot user find where name=$n and comment~"^halcyon,"] disabled=yes; /ip hotspot active remove [/ip hotspot active find where user=$n and !radius] }
+:foreach c in=($d->"settled") do={
+:local n [:pick $c 1 20]
+:local u [/ip hotspot user find where name=$n and comment~"^halcyon,"]
+:if (!$want and ([:len $u] = 1) and ([:typeof ($here->$n)] != "array") and ([:tonum [/ip hotspot user get $u uptime]] = ($told->$n))) do={ /ip hotspot user remove $u; :set ($halcyonM->$n); :set ($halcyonC->"mark") ""; :set ($halcyonC->"run") 9 }
+}
+:if ($list and ([:typeof ($d->"rows")] = "array")) do={
+:local have [:toarray ""]
+:local mark ($d->"mark")
+:local whole true
+:local more true
+:while ($more) do={
+:foreach w in=($d->"rows") do={
+:local c [:toarray $w]
+:local n [:pick ($c->0) 1 20]
+:set ($have->$n) 1
+:local note ("halcyon,0," . [:pick $w ([:find $w ","] + 1) 200])
+:local p ("halcyon-" . ($c->5) . "-" . ($c->6) . "-" . ($c->7))
+:if ([:len [/ip hotspot user profile find name=$p]] = 0) do={ /ip hotspot user profile add name=$p shared-users=[:tonum ($c->5)] rate-limit=(($c->6) . "k/" . ($c->7) . "k") }
+:local left [:totime ($c->3)]
+:if ([:tonum ($c->1)] > $now) do={ :set left [:totime ([:tonum ($c->1)] - $now)] }
+:local u [/ip hotspot user find where name=$n]
+:if ([:len $u] = 0) do={ /ip hotspot user add name=$n password=$n profile=$p limit-uptime=$left limit-bytes-total=[:tonum ($c->4)] disabled=(!$want) comment=$note } else={
+:local s [/ip hotspot user get $u]
+:if ((($s->"comment") ~ "^halcyon,0,") and (($s->"comment") != $note) and ([:tonum ($s->"uptime")] = 0) and ([:typeof ($here->$n)] != "array")) do={ /ip hotspot user set $u profile=$p limit-uptime=$left limit-bytes-total=[:tonum ($c->4)] comment=$note }
+}
+}
+:if ([:tonum ($d->"next")] > 0) do={
+:onerror e in={ :local r [${fetch} http-data=("${who},\"list\":true,\"from\":" . [:tonum ($d->"next")] . "}")]; :set d [:deserialize from=json value=($r->"data")]; :if (($d->"mark") != $mark) do={ :set whole false; :set more false } } do={ :set whole false; :set more false }
+} else={ :set more false }
+}
+:if ($whole) do={
+:foreach u in=[/ip hotspot user find where comment~"^halcyon,0,"] do={ :local s [/ip hotspot user get $u]; :local n ($s->"name"); :if (([:typeof ($have->$n)] = "nothing") and ([:tonum ($s->"uptime")] = 0) and ([:typeof ($here->$n)] != "array")) do={ /ip hotspot user remove $u } }
+:set ($halcyonC->"mark") $mark
+} else={ :set ($halcyonC->"run") 9 }
+}
+}
+:if ($ok) do={ :set ($halcyonC->"run") (($halcyonC->"run") + 1); :if ($seen > (($halcyonC->"skip") + 60)) do={ :set ($halcyonC->"skip") (($halcyonC->"skip") + 60) } else={ :set ($halcyonC->"skip") 0 } }
+} do={ :log warning "halcyon: the job for voucher codes stopped: $oops" }
+:set ($halcyonC->"busy") 0
+}`;
+    let policy = "policy=ftp,read,write,policy,test,password,sensitive";
+    let script = `[/system script find name="halcyon-codes"]`;
+    let timer = `[/system scheduler find name="halcyon-codes"]`;
+    `# Voucher codes that work while the server is away.
+:local codesJob "${quoted(job)}"
+:if ([:len ${script}] = 0) do={ /system script add name="halcyon-codes" comment="halcyon" ${policy} source=$codesJob } else={ /system script set ${script} ${policy} source=$codesJob }
+:if ([:len ${timer}] = 0) do={ /system scheduler add name="halcyon-codes" comment="halcyon" interval=30s ${policy} on-event="/system script run halcyon-codes" } else={ /system scheduler set ${timer} interval=30s disabled=no ${policy} on-event="/system script run halcyon-codes" }
 `
 }
 
@@ -529,6 +652,7 @@ fn setup_script(input) {
     let server_find = if hs == "" { `[/ip hotspot find]` } else { `[/ip hotspot find name="${hs}"]` };
     let mark = if input.guest_pages == () { () } else { text(input.guest_pages, "0123456789abcdef", 16, 64, "guest_pages") };
     let pages = hotspot_pages(dir, portal, mark);
+    let codes = if input.codes_key == () { "" } else { codes_job(enrol_url, enrol_token, id, text(input.codes_key, "0123456789abcdef", 32, 32, "codes_key")) };
     let design = "";
     let missing = "";
     if mark != () {
@@ -592,7 +716,7 @@ ${garden}${paying_part()}
 ${bypass}# The router's own pages. Each opens the guest page of the portal, and works by itself when the portal does not answer.
 # The old ones are kept as *.orig.
 ${design}${pages}
-${last}${missing}`;
+${codes}${last}${missing}`;
 
     #{
         script: script,

@@ -33,7 +33,7 @@ check('walled-garden ip add dst-host="portal.example.com" action=accept' in s an
       and 'name="modempay.com" type=FWD match-subdomain=yes address-list="halcyon-open"' in s, "the portal and payment sites open over https before sign-in")
 check(s.count("/ip dns set address-list-extra-time=1h") == 1, "a payment site stays open while a guest pays")
 check("${" not in s and "\\$(link-login-only)" in s, "Hotspot variables are escaped for RouterOS")
-check("name='username'" in s and "this.password.value=this.username.value" in s and "No code? Buy one online" in s, "the login page has a code box and a link to the portal")
+check("name='username'" in s and "this.password.value=u.value" in s and "No code? Buy one online" in s, "the login page has a code box and a link to the portal")
 # The five pages as RouterOS stores them: what stands between the quotes, with the backslashes resolved.
 pages = {m[1]: re.sub(r"\\(.)", r"\1", m[2]) for m in re.finditer(r'/file add name="hotspot/(\w+)\.html" contents="((?:[^"\\]|\\.)*)"', s)}
 check(sorted(pages) == ["alogin", "error", "login", "logout", "status"], f"five router pages: {sorted(pages)}")
@@ -51,7 +51,7 @@ check("erase-cookie=on" in pages.get("status", ""), "Log out also forgets the ph
 check("halcyon.js" not in s, "no design, no design file")
 # With the owner's design: the router fetches it as a file, once, and its pages dress themselves in it.
 mark = "0123456789abcdef0123456789abcdef"
-rc, d = call("setup_script", dict(ok, guest_pages=mark, update=True, write_password="writewritewrite12345"))
+rc, d = call("setup_script", dict(ok, guest_pages=mark, codes_key=mark, update=True, write_password="writewritewrite12345"))
 check(rc == 0, "a design is accepted")
 d = d["script"] if rc == 0 else ""
 check(f'dst-path=$gf' in d and f'\\"mark\\":\\"{mark}\\"' in d and "output=file" in d, "the design is fetched as a file")
@@ -61,6 +61,7 @@ js = re.search(r'/file add name="hotspot/halcyon\.js" contents="((?:[^"\\]|\\.)*
 js = re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], js[1]) if js else ""
 check(subprocess.run(["node", "--check", "-"], input=js, text=True, capture_output=True).returncode == 0 and js.startswith("function halcyon"), "its script is whole")
 check(len(json.dumps({"script": d})) < 60000, f"the setup stays under what a router can fetch: {len(json.dumps({'script': d}))}")
+check("halcyon-codes" not in s and d.count(':local codesJob "') == 1 and f'\\\\\\"key\\\\\\":\\\\\\"{mark}' in d, "the job for offline codes, with this router's own key")
 print("setup with a design, as sent:", len(json.dumps({"script": d})), "bytes")
 if "--pages" in sys.argv:
     out_dir = sys.argv[sys.argv.index("--pages") + 1]
