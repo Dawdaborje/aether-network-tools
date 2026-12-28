@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.2 (workspace)
+
+- 2026-12-28: `microtik` 0.13.2: a phone that comes back is signed in by itself for 30 days after its last visit (it was 3), so a monthly code need not be typed again.
+
 ## 0.13.1 (workspace)
 
 - 2026-12-28: `microtik` 0.13.1: logging out no longer ends a code while the server is away; the setup takes that rule off the router.

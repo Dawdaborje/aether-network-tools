@@ -224,7 +224,7 @@ for a in ("8.8.8.8", "0.0.0.0/0", "10.0.0.0/7", "172.16.0.0/11", "192.168.0.0/15
 # Admin devices log in by MAC and are redirected to Aether.
 check("login-by=cookie,http-chap,http-pap,mac" in cb, "profile_allows_mac_login: the halcyon profile is created with MAC login")
 check(':if ([:typeof [:find $lb "mac"]] = "nil")' in s, "an existing Hotspot profile is given MAC login too")
-check(':set lb ($lb, "mac-cookie")' in s, "a phone that comes back is signed in again by itself")
+check(':set lb ($lb, "mac-cookie")' in s and "shared-users=unlimited mac-cookie-timeout=30d" in s, "a phone that comes back is signed in again by itself, for a month")
 rc, a = call("reply_attributes", {"redirect_url": "https://app.example.com/home"})
 check(rc == 0 and a["attributes"]["WISPr-Redirection-URL"] == "https://app.example.com/home", f"an admin reply carries the redirect URL: {a}")
 check("WISPr-Redirection-URL" not in call("reply_attributes", {})[1]["attributes"], "no redirect unless an admin URL is given")

@@ -383,7 +383,7 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
 :set ($have->$n) 1
 :local note ("halcyon,0," . [:pick $w ([:find $w ","] + 1) 200])
 :local p ("halcyon-" . ($c->5) . "-" . ($c->6) . "-" . ($c->7))
-:if ([:len [/ip hotspot user profile find name=$p]] = 0) do={ /ip hotspot user profile add name=$p shared-users=[:tonum ($c->5)] rate-limit=(($c->6) . "k/" . ($c->7) . "k") }
+:if ([:len [/ip hotspot user profile find name=$p]] = 0) do={ /ip hotspot user profile add name=$p shared-users=[:tonum ($c->5)] rate-limit=(($c->6) . "k/" . ($c->7) . "k") mac-cookie-timeout=30d }
 :local left [:totime ($c->3)]
 :if ([:tonum ($c->1)] > $now) do={ :set left [:totime ([:tonum ($c->1)] - $now)] }
 :local phone "00:00:00:00:00:00"
@@ -413,6 +413,7 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
     let timer = `[/system scheduler find name="halcyon-codes"]`;
     `# Voucher codes that work while the server is away. 0.13.0 let a log out end a code: that rule goes.
 /ip hotspot user profile set [/ip hotspot user profile find where name~"^halcyon-" and on-logout~"user request"] on-logout=""
+/ip hotspot user profile set [/ip hotspot user profile find where name~"^halcyon-"] mac-cookie-timeout=30d
 :local codesJob "${quoted(job)}"
 :if ([:len ${script}] = 0) do={ /system script add name="halcyon-codes" comment="halcyon" ${policy} source=$codesJob } else={ /system script set ${script} ${policy} source=$codesJob }
 :if ([:len ${timer}] = 0) do={ /system scheduler add name="halcyon-codes" comment="halcyon" interval=30s ${policy} on-event="/system script run halcyon-codes" } else={ /system scheduler set ${timer} interval=30s disabled=no ${policy} on-event="/system script run halcyon-codes" }
@@ -691,7 +692,8 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 :local lb [/ip hotspot profile get $prof login-by]
 :if ([:typeof [:find $lb "http-pap"]] = "nil") do={ :set lb ($lb, "http-pap") }
 :if ([:typeof [:find $lb "mac"]] = "nil") do={ :set lb ($lb, "mac") }
-# A phone that slept is signed out after 2 minutes. With this the router signs it in again by itself, with the code it used.
+# A phone that slept or left is signed out after 2 minutes. With this the router signs it in again by itself, with the code it used,
+# for 30 days: as long as a monthly code.
 :if ([:typeof [:find $lb "mac-cookie"]] = "nil") do={ :set lb ($lb, "mac-cookie") }
 /ip hotspot profile set $prof use-radius=yes radius-interim-update=1m login-by=$lb${dns}
 # The Hotspot asks about a device once, when it first sees it. Forgetting one that stays outside makes it ask again, so a router
@@ -700,7 +702,7 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 # NetOps counts the devices of a voucher. The router's own limit, one sign-in for each name, would refuse a voucher's second
 # device. It would also keep a subscriber's router out: some let a phone's packet through under the phone's own address, and
 # when that one signs in first, it has the only place. More addresses for each device leaves room for those.
-/ip hotspot user profile set [/ip hotspot user profile find default=yes] shared-users=unlimited
+/ip hotspot user profile set [/ip hotspot user profile find default=yes] shared-users=unlimited mac-cookie-timeout=30d
 /ip hotspot set $srv addresses-per-mac=10
 
 # A short address for guests: http://wifi.status opens the page with their time and data left. The portal's button uses
