@@ -171,7 +171,7 @@ b.innerHTML=d.pages[page];b.appendChild(own);
 each('[data-p]',function(e){var p=d.pictures[e.dataset.p];if(p){e.src=p;e.hidden=false}});
 each('[data-r]',function(e){var r=e.dataset.r,m=own.querySelector(r=='error'?'#e':r=='out'?'#o':'#in');
 if(r=='code'){if(!f)return;var l=document.createElement('label'),c=g('c'),k=f.querySelector('button');
-l.htmlFor='c';l.textContent=e.dataset.label;c.removeAttribute('style');c.removeAttribute('placeholder');c.removeAttribute('aria-label');k.removeAttribute('style');k.textContent=e.dataset.button;
+l.htmlFor='c';l.textContent=e.dataset.label;c.removeAttribute('style');if(e.dataset.hint)c.placeholder=e.dataset.hint;else c.removeAttribute('placeholder');c.removeAttribute('aria-label');k.removeAttribute('style');k.textContent=e.dataset.button;
 f.insertBefore(l,c);e.parentNode.replaceChild(f,e)}
 else if(!m)e.parentNode.removeChild(e);
 else if(r=='error'){e.textContent=/radius/i.test(m.textContent)?'This code is not known here, or cannot be checked right now. Look at it once more, or try again in a few minutes.':m.textContent;e.hidden=false}

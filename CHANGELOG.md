@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2 (workspace)
+
+- 2026-12-28: `microtik` 0.12.1: the router's own sign-in page shows the hint in the code box ("Enter voucher code"), like the real page.
+
 ## 0.12.1 (workspace)
 
 - 2026-12-28: `grandstream` 0.2.1: a GWN7630LR (firmware 1.0.25.42) lists its phones too, with their signal. It keeps them one column earlier than a GWN7664.

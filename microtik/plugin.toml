@@ -1,7 +1,7 @@
 [plugin]
 name = "microtik"
 label = "MikroTik"
-version = "0.12.0"
+version = "0.12.1"
 description = "MikroTik (RouterOS 7) driver for NetOps: the router setup script, RADIUS reply attributes, remote disconnect and health."
 authors = [{ name = "Börje's Tech", email = "info@borjestech.com" }]
 dependencies = []
