@@ -174,7 +174,7 @@ if(r=='code'){if(!f)return;var l=document.createElement('label'),c=g('c'),k=f.qu
 l.htmlFor='c';l.textContent=e.dataset.label;c.removeAttribute('style');if(e.dataset.hint)c.placeholder=e.dataset.hint;else c.removeAttribute('placeholder');c.removeAttribute('aria-label');k.removeAttribute('style');k.textContent=e.dataset.button;
 f.insertBefore(l,c);e.parentNode.replaceChild(f,e)}
 else if(!m)e.parentNode.removeChild(e);
-else if(r=='error'){e.textContent=/radius/i.test(m.textContent)?'This code is not known here, or cannot be checked right now. Look at it once more, or try again in a few minutes.':m.textContent;e.hidden=false}
+else if(r=='error'){e.textContent=/MAC address/.test(m.textContent)?'This code is already used by another phone.':/radius/i.test(m.textContent)?'This code is not known here, or cannot be checked right now. Look at it once more, or try again in a few minutes.':m.textContent;e.hidden=false}
 else e.href=m.href});
 if(v){read();draw();if(on){setInterval(draw,1000);setInterval(fresh,10000)}}
 }).catch(function(){})}`
@@ -340,6 +340,7 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
 :set first ($now - $secs)
 :if (($ends = 0) and ([:tonum ($c->3)] > 0)) do={ :set ends ($first + [:tonum ($c->3)]) }
 /ip hotspot user set $u comment=("halcyon," . $first . "," . $ends . [:pick ($s->"comment") [:find ($s->"comment") "," [:find ($s->"comment") "," 8]] 200])
+:if (([:tonum ($c->6)] = 1) and ([:typeof ($halcyonM->$code)] = "str")) do={ /ip hotspot user set $u mac-address=[:pick ($halcyonM->$code) 0 17] }
 }
 :if (($ends > 0) and ($now >= $ends)) do={ /ip hotspot user set $u disabled=yes; /ip hotspot active remove [/ip hotspot active find where user=$code and !radius] }
 :set seen ($seen + 1)
@@ -385,10 +386,12 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
 :if ([:len [/ip hotspot user profile find name=$p]] = 0) do={ /ip hotspot user profile add name=$p shared-users=[:tonum ($c->5)] rate-limit=(($c->6) . "k/" . ($c->7) . "k") }
 :local left [:totime ($c->3)]
 :if ([:tonum ($c->1)] > $now) do={ :set left [:totime ([:tonum ($c->1)] - $now)] }
+:local phone "00:00:00:00:00:00"
+:if ([:len [:tostr ($c->8)]] = 17) do={ :set phone [:tostr ($c->8)] }
 :local u [/ip hotspot user find where name=$n]
-:if ([:len $u] = 0) do={ /ip hotspot user add name=$n password=$n profile=$p limit-uptime=$left limit-bytes-total=[:tonum ($c->4)] disabled=(!$want) comment=$note } else={
+:if ([:len $u] = 0) do={ /ip hotspot user add name=$n password=$n mac-address=$phone profile=$p limit-uptime=$left limit-bytes-total=[:tonum ($c->4)] disabled=(!$want) comment=$note } else={
 :local s [/ip hotspot user get $u]
-:if ((($s->"comment") ~ "^halcyon,0,") and (($s->"comment") != $note) and ([:tonum ($s->"uptime")] = 0) and ([:typeof ($here->$n)] != "array")) do={ /ip hotspot user set $u profile=$p limit-uptime=$left limit-bytes-total=[:tonum ($c->4)] comment=$note }
+:if ((($s->"comment") ~ "^halcyon,0,") and (($s->"comment") != $note) and ([:tonum ($s->"uptime")] = 0) and ([:typeof ($here->$n)] != "array")) do={ /ip hotspot user set $u mac-address=$phone profile=$p limit-uptime=$left limit-bytes-total=[:tonum ($c->4)] comment=$note }
 }
 }
 :if ([:tonum ($d->"next")] > 0) do={

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.3 (workspace)
+
+- 2026-12-28: `microtik` 0.12.2: while the server is away, a code for one phone works only on the phone it belongs to (`netops` 0.17.0 sends it), and one used
+  for the first time then stays with that phone.
+
 ## 0.12.2 (workspace)
 
 - 2026-12-28: `microtik` 0.12.1: the router's own sign-in page shows the hint in the code box ("Enter voucher code"), like the real page.
