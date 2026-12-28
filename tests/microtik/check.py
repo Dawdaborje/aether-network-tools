@@ -44,10 +44,28 @@ for name in ("login", "status", "logout", "error"):
     check("className='w'" in pages.get(name, "").split("<body")[0] and "i.onerror=no" in pages.get(name, ""), f"{name} waits behind Opening, and comes up when the portal fails")
     check("stop();show()" in pages.get(name, ""), f"{name} never flashes by before a slow portal")
 check("b.disabled=true" in pages.get("login", ""), "a second tap on Connect asks nothing")
-check("'$(radius8-14988)'.split('/')" in pages.get("status", ""), "the portal is told the guest's speed")
+check("data-s='$(radius8-14988)'" in pages.get("status", ""), "the portal is told the guest's speed")
 check("dst-address=$at dst-port=443" in s and 'reject-with=tcp-reset protocol=tcp dst-port=443 in-interface=$on' in s, "https to the short address is refused, so browsers go on to http")
-check("'$(radius18)'" in pages.get("status", "") and "['mac','$(mac)']" in pages.get("status", ""), "the portal is told the voucher and the device's address")
+check("data-v='$(radius18)'" in pages.get("status", "") and "data-m='$(mac)'" in pages.get("status", ""), "the portal is told the voucher and the device's address")
 check("erase-cookie=on" in pages.get("status", ""), "Log out also forgets the phone")
+check("halcyon.js" not in s, "no design, no design file")
+# With the owner's design: the router fetches it as a file, once, and its pages dress themselves in it.
+mark = "0123456789abcdef0123456789abcdef"
+rc, d = call("setup_script", dict(ok, guest_pages=mark, update=True, write_password="writewritewrite12345"))
+check(rc == 0, "a design is accepted")
+d = d["script"] if rc == 0 else ""
+check(f'dst-path=$gf' in d and f'\\"mark\\":\\"{mark}\\"' in d and "output=file" in d, "the design is fetched as a file")
+check(d.count(f"halcyon('/halcyon-{mark}.json'") == 8 and d.count(f"<script src='/halcyon.js?{mark}'>") == 8, "four pages use the design")
+check(d.index("dst-path=$gf") < d.index("login.html") < d.index("/file remove $f }") < d.index(':error "halcyon: the guest pages did not arrive'), "fetched before the pages change, the old one removed after")
+js = re.search(r'/file add name="hotspot/halcyon\.js" contents="((?:[^"\\]|\\.)*)"', d)
+js = re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], js[1]) if js else ""
+check(subprocess.run(["node", "--check", "-"], input=js, text=True, capture_output=True).returncode == 0 and js.startswith("function halcyon"), "its script is whole")
+check(len(json.dumps({"script": d})) < 60000, f"the setup stays under what a router can fetch: {len(json.dumps({'script': d}))}")
+print("setup with a design, as sent:", len(json.dumps({"script": d})), "bytes")
+if "--pages" in sys.argv:
+    out_dir = sys.argv[sys.argv.index("--pages") + 1]
+    open(os.path.join(out_dir, "halcyon.js"), "w").write(js)
+    for m in re.finditer(r'/file add name="hotspot/(\w+)\.html" contents="((?:[^"\\]|\\.)*)"', d): pages[m[1]] = re.sub(r"\\(.)", r"\1", m[2])
 if "--pages" in sys.argv:  # write them out, to open in a browser
     for name, html in pages.items():
         with open(os.path.join(sys.argv[sys.argv.index("--pages") + 1], name + ".html"), "w") as f: f.write(html)

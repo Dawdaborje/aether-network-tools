@@ -26,7 +26,8 @@ Everything it adds is commented `halcyon`.
   open, with the name you gave. Ports 3 and up join only when you asked for it; ports 1 and 2 never do.
 - **Devices you added in NetOps** may pass the sign-in page.
 - **The router's pages:** `login`, `alogin`, `status`, `logout` and `error` in `hotspot/` open the guest pages of your portal. When the
-  portal does not answer within 3 seconds they work by themselves: a box for the code, the time left and data used, and Log out.
+  portal does not answer within 8 seconds they work by themselves: a box for the code, the time left and data used, and Log out. They have the
+  design made in Halcyon, which the router keeps in `halcyon-….json` and `halcyon.js`; without those they are plain.
   Each old page is kept beside it with `.orig` at the end.
 
 Local Hotspot users keep working.

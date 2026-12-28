@@ -109,7 +109,11 @@ fn page_file(dir, name, title, body, code) {
 // The pages the router serves itself. `$(…)` are its own values. A picture of the portal that loads within 8 seconds (a slow line needs four or five round trips) shows
 // that the portal is up, and only then the guest is sent there. What the portal is told about a session stands after the `#`,
 // so it never leaves the phone.
-fn hotspot_pages(dir, portal) {
+// `mark`: the owner's design is on the router too (`guest_file`). Its script then dresses each page in it, and what a page has of
+// its own is what is left when that file cannot be read.
+fn hotspot_pages(dir, portal, mark) {
+    let dress = |page| if mark == () { "" } else { `if(window.halcyon)halcyon('/halcyon-${mark}.json','${page}')` };
+    let load = if mark == () { "" } else { `<script src='/halcyon.js?${mark}'></script>` };
     let base = `https://${portal}/web/portal`;
     // The login address carries the phone's own (`pmac`), so that NetOps can let it pay, and sign it in once it has paid.
     // `show` brings the router's own page up: no answer, a failed picture, or a portal that stops answering on the way there.
@@ -117,12 +121,14 @@ fn hotspot_pages(dir, portal) {
     // `stop` ends the trip first: else a slow portal still arrives, and the guest sees the router's page flash by.
     let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,8000);function no(){i.onload=i.onerror=null;clearTimeout(t);show();setTimeout(function(){var c=g('c');if(!c||!c.value)go(u)},5000)}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(function(){stop();show()},20000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
     let error = `(g('e')?'&error='+encodeURIComponent(g('e').textContent):'')`;
-    let session = `var l=Number('$(session-time-left-secs)')||0,b=(Number('$(bytes-in)')||0)+(Number('$(bytes-out)')||0),r=Number('$(remain-bytes-total)')||0,q=[['voucher',(/^[A-Z0-9]{8}$/.exec('$(radius18)')||[g('n').textContent])[0]],['mac','$(mac)'],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number('$(uptime-secs)')||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);'$(radius8-14988)'.split('/').forEach(function(x,i){var k=parseInt(x);if(k)q.push([i?'down':'up','Up to '+(+(k/1000).toFixed(2))+' Mbps'])});if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
-    let used = `<p>$(if session-time-left)Time left: $(session-time-left)<br>$(endif)Data used: $(bytes-in-nice) sent, $(bytes-out-nice) received</p>`;
+    // The router's figures stand in the page, where the page itself can read newer ones from a fresh copy.
+    let state = `<i id='v' hidden data-l='$(session-time-left-secs)' data-i='$(bytes-in)' data-o='$(bytes-out)' data-r='$(remain-bytes-total)' data-u='$(uptime-secs)' data-v='$(radius18)' data-m='$(mac)' data-s='$(radius8-14988)'></i>`;
+    let session = `function figs(d){var l=Number(d.l)||0,b=(Number(d.i)||0)+(Number(d.o)||0),r=Number(d.r)||0,q=[['voucher',(/^[A-Z0-9]{8}$/.exec(d.v)||[g('n').textContent])[0]],['mac',d.m],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number(d.u)||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);(d.s||'').split('/').forEach(function(x,i){var k=parseInt(x);if(k)q.push([i?'down':'up','Up to '+(+(k/1000).toFixed(2))+' Mbps'])});return q}var q=figs(g('v').dataset);if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
+    let used = state + `<p>$(if session-time-left)Time left: $(session-time-left)<br>$(endif)Data used: $(bytes-in-nice) sent, $(bytes-out-nice) received</p>`;
 
     page_file(dir, "login", "Wi-Fi",
-        `<h2>Wi-Fi</h2>$(if error)<p id='e'>$(error)</p>$(endif)<form action='$(link-login-only)' method='post' onsubmit='this.password.value=this.username.value;var b=this.querySelector("button");b.disabled=true;b.textContent="Loading&hellip;";setTimeout(function(){b.disabled=false;b.textContent="Connect"},15000)'><input type='hidden' name='dst' value='$(link-status)'><input id='c' name='username' placeholder='Your code' aria-label='Your code' autocapitalize='characters' autocomplete='off' style='width:100%;padding:.6em;font-size:1.1em;box-sizing:border-box'><input type='hidden' name='password'><button style='width:100%;margin-top:.6em;padding:.6em;font-size:1.1em'>Connect</button></form><p><a id='h' href="${base}/buy?login=$(link-login-only-esc)%3Fpmac%3D$(mac)&dst=$(link-orig-esc)">No code? Buy one online</a></p>`,
-        `<script>${visit}go(g('h').href.replace('/portal/buy?','/portal?')+${error})</script>`)
+        `<h2>Wi-Fi</h2>$(if error)<p id='e'>$(error)</p>$(endif)<form action='$(link-login-only)' method='post' onsubmit='this.password.value=this.username.value;var b=this.querySelector("button"),t=b.textContent;b.disabled=true;b.textContent="Loading&hellip;";setTimeout(function(){b.disabled=false;b.textContent=t},15000)'><input type='hidden' name='dst' value='$(link-status)'><input id='c' name='username' placeholder='Your code' aria-label='Your code' autocapitalize='characters' autocomplete='off' style='width:100%;padding:.6em;font-size:1.1em;box-sizing:border-box'><input type='hidden' name='password'><button style='width:100%;margin-top:.6em;padding:.6em;font-size:1.1em'>Connect</button></form><p><a id='h' href="${base}/buy?login=$(link-login-only-esc)%3Fpmac%3D$(mac)&dst=$(link-orig-esc)">No code? Buy one online</a></p>`,
+        `${load}<script>${visit}go(g('h').href.replace('/portal/buy?','/portal?')+${error});${dress.call("login")}</script>`)
     // The page after every login, a remembered phone's automatic one too. The stock page sends guests to the address their
     // phone first asked for, which is usually its own connection check; this one opens the status page.
     + page_file(dir, "alogin", "Wi-Fi",
@@ -130,13 +136,61 @@ fn hotspot_pages(dir, portal) {
     // erase-cookie: without it the router would log the phone straight back in.
     + page_file(dir, "status", "Wi-Fi",
         `<h2>Hi, <span id='n'>$(username)</span></h2>${used}<p><a id='o' href='$(link-logout)?erase-cookie=on'>Log out</a></p>`,
-        `<script>${visit}${session}go('${base}/connected#'+q)</script>`)
+        `${load}<script>${visit}${session}go('${base}/connected#'+q);${dress.call("connected")}</script>`)
     + page_file(dir, "logout", "Wi-Fi",
-        `<h2>You are logged out</h2><p>Voucher: <span id='n'>$(username)</span></p>${used}<p><a href='$(link-login)'>Log in again</a></p>`,
-        `<script>${visit}${session}go('${base}/logged-out#'+q)</script>`)
+        `<h2>You are logged out</h2><p>Voucher: <span id='n'>$(username)</span></p>${used}<p><a id='in' href='$(link-login)'>Log in again</a></p>`,
+        `${load}<script>${visit}${session}go('${base}/logged-out#'+q);${dress.call("logged_out")}</script>`)
     + page_file(dir, "error", "Wi-Fi",
-        `<h2>Wi-Fi</h2><p id='e'>$(error)</p><p><a href='$(link-login)'>Try again</a></p>`,
-        `<script>${visit}go('${base}/error?login=$(link-login-only-esc)%3Fpmac%3D$(mac)'+${error})</script>`)
+        `<h2>Wi-Fi</h2><p id='e'>$(error)</p><p><a id='in' href='$(link-login)'>Try again</a></p>`,
+        `${load}<script>${visit}go('${base}/error?login=$(link-login-only-esc)%3Fpmac%3D$(mac)'+${error});${dress.call("error")}</script>`)
+}
+
+// Puts the owner's design around a page: it takes the design from the file and moves the page's own form, message and links to where
+// the design has them. On the status page the time runs by itself, and every 10 seconds the figures come fresh from the router.
+private fn dressing() {
+    `function halcyon(file,page){
+var b=g('b'),v=g('v'),map={},at=0,on=page=='connected';
+function size(n){return n>=1e9?+(n/1e9).toFixed(1)+' GB':n>=1e6?+(n/1e6).toFixed(1)+' MB':Math.round(n/1e3)+' KB'}
+function time(n){var u=[[Math.floor(n/86400),'d'],[Math.floor(n/3600)%24,'h'],[Math.floor(n/60)%60,'min'],[Math.floor(n)%60,'s']],i=0;while(i<3&&!u[i][0])i++;return u.slice(i,i+2).filter(function(x,k){return !k||x[0]&&(on||x[1]!='s')}).map(function(x){return x.join(' ')}).join(' ')}
+function read(){map={};figs(v.dataset).forEach(function(x){map[x[0]]=x[1]});at=Date.now();
+if(/:/.test(map.voucher))map.voucher='';else if(/^[A-Z0-9]{8}$/.test(map.voucher))map.voucher=map.voucher.replace(/(.{4})/,'$1-');
+if(on&&!map.time)map.time_free='Unlimited';if(on&&!map.data_of)map.data_free='Unlimited'}
+function each(what,f){Array.prototype.forEach.call(b.querySelectorAll(what),f)}
+function draw(){each('[data-f]',function(e){var d=e.dataset,n=map[d.f],of=map[d.of],bar=e.querySelector('.bar'),t=n;
+if(d.as=='duration'&&n){n=Math.max(0,n-(on?(Date.now()-at)/1000:0));t=time(n)}
+if(d.as=='bytes'&&n!=null)t=size(n)+(of?' of '+size(of):'');
+e.hidden=t==null||t==='';e.querySelector('strong').textContent=t==null?'':t;
+if(bar){bar.hidden=!of;if(of)bar.firstChild.style.width=Math.min(100,n/of*100)+'%'}})}
+function fresh(){fetch(location.href,{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var n=new DOMParser().parseFromString(t,'text/html').getElementById('v');if(!n)return location.reload();v=n;read();draw()}).catch(function(){})}
+fetch(file).then(function(r){if(!r.ok)throw r;return r.json()}).then(function(d){
+if(!d.pages[page])return;
+var own=document.createElement('div'),css=document.createElement('style'),f=g('c')&&g('c').form;
+own.hidden=true;while(b.firstChild)own.appendChild(b.firstChild);
+css.textContent=d.css;document.head.appendChild(css);document.body.removeAttribute('style');
+b.innerHTML=d.pages[page];b.appendChild(own);
+each('[data-p]',function(e){var p=d.pictures[e.dataset.p];if(p){e.src=p;e.hidden=false}});
+each('[data-r]',function(e){var r=e.dataset.r,m=own.querySelector(r=='error'?'#e':r=='out'?'#o':'#in');
+if(r=='code'){if(!f)return;var l=document.createElement('label'),c=g('c'),k=f.querySelector('button');
+l.htmlFor='c';l.textContent=e.dataset.label;c.removeAttribute('style');c.removeAttribute('placeholder');c.removeAttribute('aria-label');k.removeAttribute('style');k.textContent=e.dataset.button;
+f.insertBefore(l,c);e.parentNode.replaceChild(f,e)}
+else if(!m)e.parentNode.removeChild(e);
+else if(r=='error'){e.textContent=/radius/i.test(m.textContent)?'Codes cannot be checked right now. Please try again in a few minutes.':m.textContent;e.hidden=false}
+else e.href=m.href});
+if(v){read();draw();if(on){setInterval(draw,1000);setInterval(fresh,10000)}}
+}).catch(function(){})}`
+}
+
+// The owner's design on the router: fetched as a file, for it can hold pictures, and a setup script cannot be that long. It is
+// fetched before the pages change, and the one before it goes after that.
+private fn guest_file(dir, mark, enrol_url, enrol_token, id) {
+    let js = `"${dir}/halcyon.js"`;
+    let body = `{\"op\":\"guest\",\"router\":\"${id}\",\"mark\":\"${mark}\"}`;
+    `# The owner's own guest pages.
+:local gf "${dir}/halcyon-${mark}.json"
+:local gn 0
+:while (([:len [/file find name=$gf]] = 0) and ($gn < 3)) do={ :set gn ($gn + 1); :do { /tool fetch url="${enrol_url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${enrol_token}" http-data="${body}" check-certificate=yes output=file dst-path=$gf; :delay 1s } on-error={ :do { /file remove [/file find name=$gf] } on-error={}; :delay 2s } }
+:if ([:len [/file find name=${js}]] = 0) do={ /file add name=${js} contents="${quoted(dressing())}" } else={ /file set [/file find name=${js}] contents="${quoted(dressing())}" }
+`
 }
 
 // The parts every MikroTik gets, a router with a Hotspot or a switch or access point without one.
@@ -473,7 +527,16 @@ fn setup_script(input) {
     let dns = "";
     if input.hotspot_name != () { dns = " dns-name=\"" + host(input.hotspot_name, "hotspot_name", false) + "\""; }
     let server_find = if hs == "" { `[/ip hotspot find]` } else { `[/ip hotspot find name="${hs}"]` };
-    let pages = hotspot_pages(dir, portal);
+    let mark = if input.guest_pages == () { () } else { text(input.guest_pages, "0123456789abcdef", 16, 64, "guest_pages") };
+    let pages = hotspot_pages(dir, portal, mark);
+    let design = "";
+    let missing = "";
+    if mark != () {
+        design = guest_file(dir, mark, enrol_url, enrol_token, id);
+        pages += `:foreach f in=[/file find where name~"halcyon-[0-9a-f]+[.]json\$" and name!=$gf] do={ /file remove $f }` + "\n";
+        // Said last, when all else is done: NetOps shows it, with a button to send the setup again.
+        missing = `:if ([:len [/file find name=$gf]] = 0) do={ :${if input.update == true { "error" } else { "put" }} "halcyon: the guest pages did not arrive, send the setup again" }` + "\n";
+    }
     let sip = server_ip();
     let guests = hotspot_part(input);
     // An update leaves the tunnel alone: it is the way it came, and a wrong address in it would shut every router out.
@@ -528,8 +591,8 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 ${garden}${paying_part()}
 ${bypass}# The router's own pages. Each opens the guest page of the portal, and works by itself when the portal does not answer.
 # The old ones are kept as *.orig.
-${pages}
-${last}`;
+${design}${pages}
+${last}${missing}`;
 
     #{
         script: script,

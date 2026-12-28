@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 (workspace)
+
+- 2026-12-28: `microtik` 0.11.0: **the router's own pages have the owner's design.** `setup_script` takes `guest_pages`; the router then fetches the design as a file
+  and shows it when the portal does not answer. On the status page the time runs and the data is counted by the router itself. Without a design, or when
+  its file is missing, the plain pages stay.
+
 ## 0.10.0 (workspace)
 
 - 2026-12-28: `microtik` 0.10.0: the setup leaves a job on the router with which NetOps updates it later (`halcyon-update`, only when changes are allowed);
