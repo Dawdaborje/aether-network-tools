@@ -111,15 +111,17 @@ fn page_file(dir, name, title, body, code) {
 // so it never leaves the phone.
 fn hotspot_pages(dir, portal) {
     let base = `https://${portal}/web/portal`;
+    // The login address carries the phone's own (`pmac`), so that NetOps can let it pay, and sign it in once it has paid.
     // `show` brings the router's own page up: no answer, a failed picture, or a portal that stops answering on the way there.
+    // It asks again every 5 seconds, until a guest starts to type a code there: a short outage must not leave phones on this page.
     // `stop` ends the trip first: else a slow portal still arrives, and the guest sees the router's page flash by.
-    let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,8000);function no(){i.onload=i.onerror=null;clearTimeout(t);show()}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(function(){stop();show()},20000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
+    let visit = `function g(i){return document.getElementById(i)}function show(){document.documentElement.className=''}function go(u){var i=new Image(),t=setTimeout(no,8000);function no(){i.onload=i.onerror=null;clearTimeout(t);show();setTimeout(function(){var c=g('c');if(!c||!c.value)go(u)},5000)}i.onerror=no;i.onload=function(){clearTimeout(t);setTimeout(function(){stop();show()},20000);location.replace(u)};i.src='https://${portal}/web/favicon.svg?'+Date.now()}`;
     let error = `(g('e')?'&error='+encodeURIComponent(g('e').textContent):'')`;
-    let session = `var l=Number('$(session-time-left-secs)')||0,b=(Number('$(bytes-in)')||0)+(Number('$(bytes-out)')||0),r=Number('$(remain-bytes-total)')||0,q=[['voucher',(/^[A-Z0-9]{8}$/.exec('$(radius18)')||[g('n').textContent])[0]],['mac','$(mac)'],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number('$(uptime-secs)')||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);'$(radius8-14988)'.split('/').forEach(function(x,i){var k=parseInt(x);if(k)q.push([i?'down':'up','Up to '+(k<1000?k+' kbps':+(k/1000).toFixed(1)+' Mbps')])});if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
+    let session = `var l=Number('$(session-time-left-secs)')||0,b=(Number('$(bytes-in)')||0)+(Number('$(bytes-out)')||0),r=Number('$(remain-bytes-total)')||0,q=[['voucher',(/^[A-Z0-9]{8}$/.exec('$(radius18)')||[g('n').textContent])[0]],['mac','$(mac)'],['data',b]];if(l)q.push(['time',l],['time_of',l+(Number('$(uptime-secs)')||0)],['ends',new Date(Date.now()+l*1000).toLocaleString([],l>86400?{weekday:'short',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'})]);if(r)q.push(['data_of',b+r]);'$(radius8-14988)'.split('/').forEach(function(x,i){var k=parseInt(x);if(k)q.push([i?'down':'up','Up to '+(+(k/1000).toFixed(2))+' Mbps'])});if(g('o'))q.push(['out',g('o').href]);q=q.map(function(x){return x[0]+'='+encodeURIComponent(x[1])}).join('&');`;
     let used = `<p>$(if session-time-left)Time left: $(session-time-left)<br>$(endif)Data used: $(bytes-in-nice) sent, $(bytes-out-nice) received</p>`;
 
     page_file(dir, "login", "Wi-Fi",
-        `<h2>Wi-Fi</h2>$(if error)<p id='e'>$(error)</p>$(endif)<form action='$(link-login-only)' method='post' onsubmit='this.password.value=this.username.value;var b=this.querySelector("button");b.disabled=true;b.textContent="Loading&hellip;";setTimeout(function(){b.disabled=false;b.textContent="Connect"},15000)'><input type='hidden' name='dst' value='$(link-status)'><input id='c' name='username' placeholder='Your code' aria-label='Your code' autocapitalize='characters' autocomplete='off' style='width:100%;padding:.6em;font-size:1.1em;box-sizing:border-box'><input type='hidden' name='password'><button style='width:100%;margin-top:.6em;padding:.6em;font-size:1.1em'>Connect</button></form><p><a id='h' href="${base}/buy?login=$(link-login-only-esc)&dst=$(link-orig-esc)">No code? Buy one online</a></p>`,
+        `<h2>Wi-Fi</h2>$(if error)<p id='e'>$(error)</p>$(endif)<form action='$(link-login-only)' method='post' onsubmit='this.password.value=this.username.value;var b=this.querySelector("button");b.disabled=true;b.textContent="Loading&hellip;";setTimeout(function(){b.disabled=false;b.textContent="Connect"},15000)'><input type='hidden' name='dst' value='$(link-status)'><input id='c' name='username' placeholder='Your code' aria-label='Your code' autocapitalize='characters' autocomplete='off' style='width:100%;padding:.6em;font-size:1.1em;box-sizing:border-box'><input type='hidden' name='password'><button style='width:100%;margin-top:.6em;padding:.6em;font-size:1.1em'>Connect</button></form><p><a id='h' href="${base}/buy?login=$(link-login-only-esc)%3Fpmac%3D$(mac)&dst=$(link-orig-esc)">No code? Buy one online</a></p>`,
         `<script>${visit}go(g('h').href.replace('/portal/buy?','/portal?')+${error})</script>`)
     // The page after every login, a remembered phone's automatic one too. The stock page sends guests to the address their
     // phone first asked for, which is usually its own connection check; this one opens the status page.
@@ -134,7 +136,7 @@ fn hotspot_pages(dir, portal) {
         `<script>${visit}${session}go('${base}/logged-out#'+q)</script>`)
     + page_file(dir, "error", "Wi-Fi",
         `<h2>Wi-Fi</h2><p id='e'>$(error)</p><p><a href='$(link-login)'>Try again</a></p>`,
-        `<script>${visit}go('${base}/error?login=$(link-login-only-esc)'+${error})</script>`)
+        `<script>${visit}go('${base}/error?login=$(link-login-only-esc)%3Fpmac%3D$(mac)'+${error})</script>`)
 }
 
 // The parts every MikroTik gets, a router with a Hotspot or a switch or access point without one.
@@ -210,6 +212,45 @@ fn setup_line(input) {
     // Only the download has words of its own for a failure. The script runs outside them, so the router prints what stopped it.
     let load = `:local r [${get}]; :local d [:deserialize from=json value=($r->"data")]; :set f [:parse ($d->"script")]`;
     #{ line: `{ :local f; :do { ${load} } on-error={ :error "The router could not get its setup. Check its internet cable, then copy a new line in NetOps and try again." }; $f; :put "Done. Look at the NetOps page." }` }
+}
+
+// Text as it stands between quotes in a RouterOS script.
+private fn quoted(t) {
+    t.replace("\\", "\\\\"); t.replace("\"", "\\\""); t.replace("$", "\\$"); t.replace("\n", "\\n");
+    t
+}
+
+// The job with which NetOps updates this router later. Every 10 seconds it looks for a one-time code, which the change account
+// leaves in the comment of an address-list entry. With it the job fetches the newest setup from the address below, over https with a
+// checked certificate, runs it, and writes in that comment how it ended. That account cannot change the job. The router starts it
+// itself: to a script that is started through the API, `/tool fetch` gives no answer.
+private fn update_job(input, enrol_url, enrol_token, id) {
+    let have = `[/system scheduler find name="halcyon-update"]`;
+    if input.write_password == () { return `:if ([:len ${have}] > 0) do={ /system scheduler remove ${have} }` + "\n"; }
+    let body = `{\"op\":\"update\",\"router\":\"${id}\",\"code\":\"$c\"}`;
+    let job = `:local i [/ip firewall address-list find list="halcyon-update"]
+:local c "running"
+:if ([:len $i] > 0) do={ :set i [:pick $i 0]; :set c [/ip firewall address-list get $i comment] }
+:if ($c ~ "^[A-Za-z0-9]{16}\$") do={ /ip firewall address-list set $i comment="running"; :onerror e in={ :local r [/tool fetch url="${enrol_url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${enrol_token}" http-data="${body}" check-certificate=yes output=user as-value]; :local d [:deserialize from=json value=($r->"data")]; :local f [:parse ($d->"script")]; $f; /ip firewall address-list set $i comment="done" } do={ /ip firewall address-list set $i comment="failed: $e" } }`;
+    let set = `interval=10s disabled=no policy=ftp,reboot,read,write,policy,test,password,sensitive on-event="${quoted(job)}"`;
+    `# NetOps sends later changes itself, through the tunnel.
+:if ([:len ${have}] = 0) do={ /system scheduler add name="halcyon-update" comment="halcyon" ${set} } else={ /system scheduler set ${have} ${set} }
+`
+}
+
+// The sites phones ask to see whether a Wi-Fi has internet.
+private fn check_hosts() {
+    ["connectivitycheck.gstatic.com", "connectivitycheck.android.com", "clients3.google.com", "play.googleapis.com", "www.google.com", "captive.apple.com"]
+}
+
+// Android keeps apps such as Wave off a Wi-Fi whose check fails. For a phone in "halcyon-paying" (NetOps puts it there for five
+// minutes) the check passes, and nothing else opens.
+private fn paying_part() {
+    let out = "";
+    for h in check_hosts() {
+        out += `:if ([:len [/ip dns static find comment="halcyon" name="${h}" type=FWD]] = 0) do={ /ip dns static add name="${h}" type=FWD address-list="halcyon-check" comment="halcyon" }` + "\n";
+    }
+    out + `:if ([:len [/ip hotspot walled-garden ip find comment="halcyon" src-address-list="halcyon-paying"]] = 0) do={ /ip hotspot walled-garden ip add src-address-list="halcyon-paying" dst-address-list="halcyon-check" action=accept comment="halcyon" }` + "\n"
 }
 
 // Before the guest addresses are made: stop when another network of this router has them, and move a guest network that
@@ -310,15 +351,18 @@ private fn hotspot_part(input) {
             fail("interfaces must be a list of 1 to 32 interface names");
         }
         let moves = "";
+        let safe = "";
         for i in ifs {
             let name = text(i, alnum() + "-_.", 1, 32, "an interface name");
+            // On the guest bridge the internet cable would take the internet away, and with it NetOps' own way to this router.
+            safe += `:foreach r in=[/ip route find where dst-address=0.0.0.0/0 active] do={ :local w [:tostr [/ip route get $r immediate-gw]]; :if (([:pick $w ([:len $w] - ${name.len()}) [:len $w]] = "${name}") and ([:pick $w ([:len $w] - ${name.len() + 1})] = "%")) do={ :error "halcyon: ${name} is this router's internet cable, so it cannot be on the guest network" } }` + "\n";
             moves += `:if ([:len [/interface find name="${name}"]] = 0) do={ :error "halcyon: interface ${name} is not on this router" }
 :local p [/interface bridge port find interface="${name}"]
 :if ([:len $p] > 0) do={ /interface bridge port set $p bridge="${b}" } else={ /interface bridge port add bridge="${b}" interface="${name}" comment="halcyon" }
 `;
         }
         return `# A guest network on the bridge the owner chose. Safe to run again.
-${guest_wiring(b, g)}${guest_walls(b, allowed)}${moves}`;
+${safe}${guest_wiring(b, g)}${guest_walls(b, allowed)}${moves}`;
     }
     let wifi_name = input.wifi_name;
     let guest_ports = input.guest_ports;
@@ -399,6 +443,10 @@ fn setup_script(input) {
         }
     }
     let garden = "";
+    // Wave's addresses are good for under a minute; without this the router forgets them while a guest is still paying.
+    if hosts.some(|h| h.starts_with("*.")) {
+        garden += ":if ([/ip dns get address-list-extra-time] < 1h) do={ /ip dns set address-list-extra-time=1h }\n";
+    }
     for h in hosts {
         garden += `:if ([:len [/ip hotspot walled-garden find comment="halcyon" dst-host="${h}"]] = 0) do={ /ip hotspot walled-garden add dst-host="${h}" action=allow comment="halcyon" }` + "\n";
         // The list above only knows plain http. For https the router must know the addresses themselves: it looks a full name up,
@@ -428,15 +476,19 @@ fn setup_script(input) {
     let pages = hotspot_pages(dir, portal);
     let sip = server_ip();
     let guests = hotspot_part(input);
+    // An update leaves the tunnel alone: it is the way it came, and a wrong address in it would shut every router out.
+    let update = input.update == true;
+    let tunnel = if update { "" } else { wireguard_part(listen, server_key, endpoint, endpoint_port, tunnel_ip) };
+    let last = if update { ":log info \"halcyon: setup finished\"\n" } else { enrol_part(enrol_url, enrol_token, id, enrol_code) };
 
     let script = `# Halcyon setup for ${name}. Made by NetOps. Safe to run again.
 :log info "halcyon: setup started"
 
-${wireguard_part(listen, server_key, endpoint, endpoint_port, tunnel_ip)}
+${tunnel}
 # The server may send a disconnect to the router, through the tunnel only.
 :if ([:len [/ip firewall filter find comment="halcyon"]] = 0) do={ :do { /ip firewall filter add chain=input action=accept protocol=udp src-address=${sip} in-interface="halcyon" dst-port=3799 comment="halcyon" place-before=[:pick [/ip firewall filter find where !dynamic] 0] } on-error={ /ip firewall filter add chain=input action=accept protocol=udp src-address=${sip} in-interface="halcyon" dst-port=3799 comment="halcyon" } }
 
-${reader_part(read_password, input.write_password)}
+${reader_part(read_password, input.write_password)}${update_job(input, enrol_url, enrol_token, id)}
 # RADIUS. 3s: the 300ms default is too short for a tunnel.
 :if ([:len [/radius find comment="halcyon"]] = 0) do={ /radius add service=hotspot address=${sip} secret="${secret}" timeout=3s src-address=${tunnel_ip} comment="halcyon" } else={ /radius set [/radius find comment="halcyon"] service=hotspot address=${sip} secret="${secret}" timeout=3s src-address=${tunnel_ip} }
 /radius incoming set accept=yes port=3799
@@ -448,6 +500,8 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 :local lb [/ip hotspot profile get $prof login-by]
 :if ([:typeof [:find $lb "http-pap"]] = "nil") do={ :set lb ($lb, "http-pap") }
 :if ([:typeof [:find $lb "mac"]] = "nil") do={ :set lb ($lb, "mac") }
+# A phone that slept is signed out after 2 minutes. With this the router signs it in again by itself, with the code it used.
+:if ([:typeof [:find $lb "mac-cookie"]] = "nil") do={ :set lb ($lb, "mac-cookie") }
 /ip hotspot profile set $prof use-radius=yes radius-interim-update=1m login-by=$lb${dns}
 # The Hotspot asks about a device once, when it first sees it. Forgetting one that stays outside makes it ask again, so a router
 # that was plugged in before it was paid for comes online by itself.
@@ -471,11 +525,11 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 }
 
 # Walled garden: the portal and the payment pages.
-${garden}
+${garden}${paying_part()}
 ${bypass}# The router's own pages. Each opens the guest page of the portal, and works by itself when the portal does not answer.
 # The old ones are kept as *.orig.
 ${pages}
-${enrol_part(enrol_url, enrol_token, id, enrol_code)}`;
+${last}`;
 
     #{
         script: script,
@@ -519,6 +573,22 @@ fn reply_attributes(input) {
     let interim = if input.interim_secs == () { 60 } else { whole(input.interim_secs, "interim_secs") };
     if interim > 0 { a["Acct-Interim-Interval"] = interim; }
     #{ attributes: a }
+}
+
+// New limits for a session that is running, which stays on. `seconds` and `bytes` count from its sign-in, as the router
+// does; a missing one is no limit, which RouterOS takes as 0.
+fn change_limits(input) {
+    let packet = disconnect(input);
+    let a = packet.attributes;
+    let given = |v, what| if v == () { 0 } else { whole(v, what) };
+    let bytes = given.call(input.bytes, "bytes");
+    a["Session-Timeout"] = given.call(input.seconds, "seconds");
+    a["Mikrotik-Total-Limit"] = bytes % 4294967296;
+    a["Mikrotik-Total-Limit-Gigawords"] = bytes / 4294967296;
+    a["Mikrotik-Rate-Limit"] = `${given.call(input.rate_up, "rate_up") / 1000}k/${given.call(input.rate_down, "rate_down") / 1000}k`;
+    packet.code = "CoA-Request";
+    packet.attributes = a;
+    packet
 }
 
 // The disconnect NetOps asks aether-edge to send to the router, through the tunnel.

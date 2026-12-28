@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0 (workspace)
+
+- 2026-12-28: `microtik` 0.10.0: the setup leaves a job on the router with which NetOps updates it later (`halcyon-update`, only when changes are allowed);
+  `setup_script` takes `update` for the script of such an update, without the tunnel. A phone that is paying passes its internet check. The sign-in page tells the
+  portal which phone it is. The setup refuses to put the router's internet cable on the guest network. Paste the setup line once more on each router.
+- 2026-12-27: `microtik` 0.10.0: the setup keeps the addresses of payment sites for an hour, so a guest is not cut off while paying.
+- 2026-12-27 — `microtik` 0.10.0: fix: a phone that opened the Wi-Fi page while the portal was away for a moment stayed on the router's plain page. That page now tries the portal again every 5 seconds, unless the guest is typing a code. Run the setup line again on each router.
+- 2026-12-27 — the router gives the status page its speeds in Mbps, never kbps.
+- 2026-12-27 — fix: a phone that slept, or left and came back, had to type its code again. The router signs it in by itself now, for 3 days and
+  while the voucher lasts. After **Log out** it asks for the code.
+- 2026-12-27 — new: `change_limits`, new speed, time and data for a phone that is online, without signing it out. NetOps 0.12.0 uses it when a plan changes.
+
 ## 0.9.1 (workspace)
 
 - 2026-12-27 — `microtik` 0.9.1: when the setup stops on a router, its Terminal shows what stopped it. Every failure said "It did not work. Check that the internet cable is in port 1" before; now only a failed download has words of its own.

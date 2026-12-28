@@ -9,6 +9,7 @@ with `plugins::call`.
 | `describe` | none | vendor, OS, features |
 | `setup_script` | router id, name, tunnel IP, server key, endpoint, RADIUS secret, enrol URL, token and code, portal host, walled-garden hosts, guest range, private addresses guests may reach | `{ script, filename, steps }` |
 | `reply_attributes` | seconds left, bytes left, rates (bits/s) | RADIUS attributes for a login |
+| `change_limits` | session, seconds, bytes, rates | A CoA-Request: new limits for a running session |
 | `disconnect` | tunnel IP, accounting session id | the Disconnect-Request to send |
 | `health` | tunnel state, seconds since seen | `{ ok, notes }` |
 

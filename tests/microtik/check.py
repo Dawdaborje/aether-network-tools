@@ -27,9 +27,11 @@ s = out["script"] if rc == 0 else ""
 for needle in ['/interface wireguard add name="halcyon"', "use-radius=yes", "timeout=3s", "check-certificate=yes",
                "allowed-address=10.88.0.1/32", 'dst-host="*.modempay.com"', "login.html", "alogin.html", "url=\\$(link-status)"]:
     check(needle in s, f"script has {needle}")
+check(s.count("if(!c||!c.value)go(u)},5000)") == 8, "a page that found no portal asks again")
 check(s.count('dst-host="portal.example.com"') == 4, "walled-garden hosts are not repeated")  # find + add, http and https
 check('walled-garden ip add dst-host="portal.example.com" action=accept' in s and 'walled-garden ip add dst-host="*.' not in s
       and 'name="modempay.com" type=FWD match-subdomain=yes address-list="halcyon-open"' in s, "the portal and payment sites open over https before sign-in")
+check(s.count("/ip dns set address-list-extra-time=1h") == 1, "a payment site stays open while a guest pays")
 check("${" not in s and "\\$(link-login-only)" in s, "Hotspot variables are escaped for RouterOS")
 check("name='username'" in s and "this.password.value=this.username.value" in s and "No code? Buy one online" in s, "the login page has a code box and a link to the portal")
 # The five pages as RouterOS stores them: what stands between the quotes, with the backslashes resolved.
@@ -77,6 +79,16 @@ for fn in ("setup_script", "device_script"):
     check('/user add name="halcyon-change" group="halcyon-change" password="changechangechange12" address=10.88.0.1/32' in t, f"{fn}: the change account works from the server only")
     t = call(fn, ok)[1]["script"]
     check("/user add name=\"halcyon-change\"" not in t and "/user remove [/user find name=\"halcyon-change\"]" in t, f"{fn}: no change account unless allowed")
+w = call("setup_script", d)[1]["script"]
+job = re.search(r'/system scheduler add name="halcyon-update".*? on-event="((?:[^"\\]|\\.)*)"', w)
+job = re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], job[1]) if job else ""
+check('check-certificate=yes' in job and '\\"op\\":\\"update\\"' in job and '\\"code\\":\\"$c\\"' in job and job.count("{") == job.count("}"), f"the router can update itself: {job}")
+check("CODE12345678" not in job and "halcyon-update" not in s.replace("scheduler find", "").replace("scheduler remove", "").replace('name="halcyon-update"', ""), "the job holds no code, and is there only when changes are allowed")
+u = call("setup_script", dict(d, update=True))[1]["script"]
+check("/interface wireguard" not in u and "public_key" not in u and u.count("/system scheduler add") == 1 and "use-radius=yes" in u, "an update leaves the tunnel alone")
+check("CODE12345678" not in u, "an update is the same text whatever its code")
+check('src-address-list="halcyon-paying" dst-address-list="halcyon-check" action=accept' in s and 'name="connectivitycheck.gstatic.com" type=FWD address-list="halcyon-check"' in s, "a paying phone passes its internet check, and nothing else")
+check("buy?login=$(link-login-only-esc)%3Fpmac%3D$(mac)&dst=" in pages["login"] and "%3Fpmac%3D$(mac)'" in pages["error"], "the portal is told which phone it is")
 bad("write_password", ['short', 'x" /user add name=evil'], "a bad change password")
 rc, dev = call("device_script", ok)
 check(rc == 0 and "/interface wireguard add" in dev["script"] and "halcyon-read" in dev["script"] and "/radius" not in dev["script"] and "hotspot" not in dev["script"], "a device gets the tunnel and the reader only")
@@ -104,6 +116,11 @@ check(call("reply_attributes", {"code": "ABCD2345"})[1]["attributes"].get("Reply
 check(call("reply_attributes", {"code": "AB'+x()+"})[0] != 0, "refused: script syntax in the code")
 rc, d = call("disconnect", {"tunnel_ip": "10.88.0.2", "acct_session_id": "81c0001", "user_name": "ABCD2345"})
 check(rc == 0 and d["port"] == 3799 and d["attributes"]["Acct-Session-Id"] == "81c0001", f"disconnect: {d}")
+rc, d = call("change_limits", {"tunnel_ip": "10.88.0.2", "acct_session_id": "81c0001", "ip": "10.5.50.10", "seconds": 600, "bytes": 6000000000, "rate_up": 3000000, "rate_down": 7000000})
+check(rc == 0 and d["code"] == "CoA-Request" and d["attributes"] == {"Acct-Session-Id": "81c0001", "Framed-IP-Address": "10.5.50.10", "Session-Timeout": 600,
+      "Mikrotik-Total-Limit": 1705032704, "Mikrotik-Total-Limit-Gigawords": 1, "Mikrotik-Rate-Limit": "3000k/7000k"}, f"change_limits: {d}")
+rc, d = call("change_limits", {"tunnel_ip": "10.88.0.2", "acct_session_id": "81c0001"})
+check(rc == 0 and [d["attributes"][k] for k in ("Session-Timeout", "Mikrotik-Total-Limit", "Mikrotik-Rate-Limit")] == [0, 0, "0k/0k"], f"no limit takes an old one away: {d}")
 check(call("disconnect", {"tunnel_ip": "10.88.0.2"})[0] != 0, "refused: disconnect without a session id")
 rc, d = call("disconnect", {"tunnel_ip": "10.88.0.2", "acct_session_id": "81c0001", "ip": "10.5.50.10"})
 check(rc == 0 and d["attributes"]["Framed-IP-Address"] == "10.5.50.10", f"disconnect carries the guest's address: {d}")
@@ -140,6 +157,7 @@ cbd = {**ok, "bridge": "bridge_hostpot", "interfaces": ["wifi1-5G", "wifi2-2.4G"
 rc, out = call("setup_script", cbd)
 check(rc == 0, "a chosen bridge is accepted")
 cb = out["script"] if rc == 0 else ""
+check("ether2 is this router's internet cable" in cb and cb.index("internet cable") < cb.index("/ip address add address=10.5.50.1"), "the internet cable is refused before anything changes")
 check('address=10.5.50.1/24 interface="bridge_hostpot"' in cb and 'interface="bridge_hostpot" address-pool="halcyon-guests"' in cb, "the guest network is wired to the chosen bridge")
 # The Hotspot redirects guest DNS to UDP 64872, so the UDP input rule must allow it, not only TCP — else no guest resolves and the portal never shows.
 check('protocol=udp in-interface="bridge_hostpot" dst-port=53,67,64872-64875' in cb, "guest DNS over UDP (hotspot port 64872) is allowed, not just TCP")
@@ -187,6 +205,7 @@ for a in ("8.8.8.8", "0.0.0.0/0", "10.0.0.0/7", "172.16.0.0/11", "192.168.0.0/15
 # Admin devices log in by MAC and are redirected to Aether.
 check("login-by=cookie,http-chap,http-pap,mac" in cb, "profile_allows_mac_login: the halcyon profile is created with MAC login")
 check(':if ([:typeof [:find $lb "mac"]] = "nil")' in s, "an existing Hotspot profile is given MAC login too")
+check(':set lb ($lb, "mac-cookie")' in s, "a phone that comes back is signed in again by itself")
 rc, a = call("reply_attributes", {"redirect_url": "https://app.example.com/home"})
 check(rc == 0 and a["attributes"]["WISPr-Redirection-URL"] == "https://app.example.com/home", f"an admin reply carries the redirect URL: {a}")
 check("WISPr-Redirection-URL" not in call("reply_attributes", {})[1]["attributes"], "no redirect unless an admin URL is given")
