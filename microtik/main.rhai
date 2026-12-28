@@ -135,10 +135,10 @@ fn hotspot_pages(dir, portal, mark) {
         `<meta http-equiv='refresh' content='0; url=$(link-status)'><p style='text-align:center;margin-top:40vh'><a href='$(link-status)' style='color:inherit;text-decoration:none'>Opening Wi-Fi&hellip;</a></p>`, "")
     // erase-cookie: without it the router would log the phone straight back in.
     + page_file(dir, "status", "Wi-Fi",
-        `<h2>Hi, <span id='n'>$(username)</span></h2>${used}<p><a id='o' href='$(link-logout)?erase-cookie=on' onclick='if(!this.a){this.a=1;this.textContent="Tap again: your code ends for good";return false}'>Log out</a></p>`,
+        `<h2>Hi, <span id='n'>$(username)</span></h2>${used}<p><a id='o' href='$(link-logout)?erase-cookie=on'>Log out</a></p>`,
         `${load}<script>${visit}${session}go('${base}/connected#'+q);${dress.call("connected")}</script>`)
     + page_file(dir, "logout", "Wi-Fi",
-        `<h2>You are logged out</h2><p>Voucher: <span id='n'>$(username)</span></p>${used}<p><a id='in' href='$(link-login)'>Log in with another code</a></p>`,
+        `<h2>You are logged out</h2><p>Voucher: <span id='n'>$(username)</span></p>${used}<p><a id='in' href='$(link-login)'>Log in again</a></p>`,
         `${load}<script>${visit}${session}go('${base}/logged-out#'+q);${dress.call("logged_out")}</script>`)
     + page_file(dir, "error", "Wi-Fi",
         `<h2>Wi-Fi</h2><p id='e'>$(error)</p><p><a id='in' href='$(link-login)'>Try again</a></p>`,
@@ -175,7 +175,7 @@ l.htmlFor='c';l.textContent=e.dataset.label;c.removeAttribute('style');if(e.data
 f.insertBefore(l,c);e.parentNode.replaceChild(f,e)}
 else if(!m)e.parentNode.removeChild(e);
 else if(r=='error'){e.textContent=/MAC address/.test(m.textContent)?'This code is already used by another phone.':/uptime limit/.test(m.textContent)?'This code has ended. You need a new one.':/radius/i.test(m.textContent)?'This code is not known here, or cannot be checked right now. Look at it once more, or try again in a few minutes.':m.textContent;e.hidden=false}
-else{e.href=m.href;if(e.dataset.again)e.onclick=function(){if(!e.a){e.a=1;e.textContent=e.dataset.again;return false}}}});
+else e.href=m.href});
 if(v){read();draw();if(on){setInterval(draw,1000);setInterval(fresh,10000)}}
 }).catch(function(){})}`
 }
@@ -296,8 +296,7 @@ private fn update_job(input, enrol_url, enrol_token, id) {
 // long as they are off it asks the server about every code. This job asks NetOps every 30 seconds. When nobody answers twice in a
 // row, or NetOps says the tunnel is down, it switches them on. Afterwards they go off again, which leaves the guests on them
 // online, and it tells NetOps what each has used until the guest is gone, 60 guests at a time. An account's comment is
-// `halcyon,<first use>,<expires>,<duration>,<the code's limits as they were sent>`, in seconds since 1970. Logging out ends a code for
-// one phone: its account then has one second in all, and NetOps is told `out`. Not one whose time waits (no duration, but time left).
+// `halcyon,<first use>,<expires>,<duration>,<the code's limits as they were sent>`, in seconds since 1970.
 private fn codes_job(enrol_url, enrol_token, id, key) {
     let fetch = `/tool fetch url="${enrol_url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${enrol_token}" check-certificate=yes output=user as-value duration=20s`;
     let who = `{\"op\":\"codes\",\"router\":\"${id}\",\"key\":\"${key}\"`;
@@ -347,7 +346,7 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
 :set seen ($seen + 1)
 :if (($seen > ($halcyonC->"skip")) and ([:len $told] < 60)) do={
 :if ([:len $used] > 0) do={ :set used ($used . ",") }
-:set used ($used . "{\"code\":\"c" . $code . "\",\"since\":" . $first . ",\"secs\":" . $secs . ",\"in\":" . $got . ",\"out\":" . $sent . ",\"on\":" . [:tostr $inUse] . ",\"out\":" . [:tostr (!$inUse and (($s->"limit-uptime") = 1s))] . ",\"mac\":\"" . ($halcyonM->$code) . "\"}")
+:set used ($used . "{\"code\":\"c" . $code . "\",\"since\":" . $first . ",\"secs\":" . $secs . ",\"in\":" . $got . ",\"out\":" . $sent . ",\"on\":" . [:tostr $inUse] . ",\"mac\":\"" . ($halcyonM->$code) . "\"}")
 :set ($told->$code) $up
 }
 }
@@ -374,7 +373,6 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
 }
 :if ($list and ([:typeof ($d->"rows")] = "array")) do={
 :local have [:toarray ""]
-:local bye ":if (\$cause = \"user request\") do={ /ip hotspot user set [find where name=\$user and comment~\"^halcyon,[0-9]+,[0-9]+,([1-9][0-9]*,[0-9]+|0,0),\"] limit-uptime=1s }"
 :local mark ($d->"mark")
 :local whole true
 :local more true
@@ -386,7 +384,6 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
 :local note ("halcyon,0," . [:pick $w ([:find $w ","] + 1) 200])
 :local p ("halcyon-" . ($c->5) . "-" . ($c->6) . "-" . ($c->7))
 :if ([:len [/ip hotspot user profile find name=$p]] = 0) do={ /ip hotspot user profile add name=$p shared-users=[:tonum ($c->5)] rate-limit=(($c->6) . "k/" . ($c->7) . "k") }
-:if (([:tonum ($c->5)] = 1) and ([:len [/ip hotspot user profile get [find name=$p] on-logout]] = 0)) do={ /ip hotspot user profile set [find name=$p] on-logout=$bye }
 :local left [:totime ($c->3)]
 :if ([:tonum ($c->1)] > $now) do={ :set left [:totime ([:tonum ($c->1)] - $now)] }
 :local phone "00:00:00:00:00:00"
@@ -414,7 +411,8 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
     let policy = "policy=ftp,read,write,policy,test,password,sensitive";
     let script = `[/system script find name="halcyon-codes"]`;
     let timer = `[/system scheduler find name="halcyon-codes"]`;
-    `# Voucher codes that work while the server is away.
+    `# Voucher codes that work while the server is away. 0.13.0 let a log out end a code: that rule goes.
+/ip hotspot user profile set [/ip hotspot user profile find where name~"^halcyon-" and on-logout~"user request"] on-logout=""
 :local codesJob "${quoted(job)}"
 :if ([:len ${script}] = 0) do={ /system script add name="halcyon-codes" comment="halcyon" ${policy} source=$codesJob } else={ /system script set ${script} ${policy} source=$codesJob }
 :if ([:len ${timer}] = 0) do={ /system scheduler add name="halcyon-codes" comment="halcyon" interval=30s ${policy} on-event="/system script run halcyon-codes" } else={ /system scheduler set ${timer} interval=30s disabled=no ${policy} on-event="/system script run halcyon-codes" }

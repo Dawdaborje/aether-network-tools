@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1 (workspace)
+
+- 2026-12-28: `microtik` 0.13.1: logging out no longer ends a code while the server is away; the setup takes that rule off the router.
+
 ## 0.13.0 (workspace)
 
 - 2026-12-28: `microtik` 0.13.0: logging out ends a code for one phone while the server is away too, and NetOps is told so. Log out on the router's own page asks for a
