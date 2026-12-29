@@ -94,7 +94,7 @@ fn describe(input) {
 // RouterOS commands that write one Hotspot page. In a RouterOS string `\`, `"` and `$` need a backslash.
 fn page_file(dir, name, title, body, code) {
     // A page that may hand over to the portal stays behind "Opening" until that is decided, or the guest sees it flash by.
-    let hide = if code == "" { "" } else { `<style>#w,.w #b{display:none}.w #w{display:block}#e{color:#b00}@media(prefers-color-scheme:dark){#e{color:#f99}}</style><script>document.documentElement.className='w'</script>` };
+    let hide = if code == "" { "" } else { `<style>#w,.w #b{display:none}.w #w{display:block}#e{color:#b00}@media(prefers-color-scheme:dark){#e{color:#f99}}</style><script>document.documentElement.className='w';var L='$(link-login-only)';if(location.protocol=='http:'&&L.indexOf('https:')==0)location.replace(L.replace(/login$/,location.pathname.slice(1)||'login')+location.search)</script>` };
     let inner = if code == "" { body } else { `<p id='w' style='text-align:center;margin-top:40vh'>Opening Wi-Fi&hellip;</p><div id='b'>${body}</div>` };
     let html = `<!-- halcyon --><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='color-scheme' content='light dark'><title>${title}</title>${hide}</head><body style='font-family:sans-serif;max-width:340px;margin:2em auto;padding:0 1em'>${inner}${code}</body></html>`;
     html.replace("\\", "\\\\");
@@ -102,7 +102,7 @@ fn page_file(dir, name, title, body, code) {
     html.replace("$", "\\$");
     let file = `"${dir}/${name}.html"`;
     `:if ([:len [/file find name=${file}]] = 1) do={ :if ([:typeof [:find [/file get [/file find name=${file}] contents] "<!-- halcyon -->"]] = "nil") do={ /file set [/file find name=${file}] name="${dir}/${name}.html.orig" } }
-:if ([:len [/file find name=${file}]] = 0) do={ /file add name=${file} contents="${html}" } else={ /file set [/file find name=${file}] contents="${html}" }
+{ :local page "${html}"; :if ([:len [/file find name=${file}]] = 0) do={ /file add name=${file} contents=$page } else={ /file set [/file find name=${file}] contents=$page } }
 `
 }
 
@@ -189,7 +189,7 @@ private fn guest_file(dir, mark, enrol_url, enrol_token, id) {
 :local gf "${dir}/halcyon-${mark}.json"
 :local gn 0
 :while (([:len [/file find name=$gf]] = 0) and ($gn < 3)) do={ :set gn ($gn + 1); :do { /tool fetch url="${enrol_url}" http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${enrol_token}" http-data="${body}" check-certificate=yes output=file dst-path=$gf; :delay 1s } on-error={ :do { /file remove [/file find name=$gf] } on-error={}; :delay 2s } }
-:if ([:len [/file find name=${js}]] = 0) do={ /file add name=${js} contents="${quoted(dressing())}" } else={ /file set [/file find name=${js}] contents="${quoted(dressing())}" }
+{ :local js "${quoted(dressing())}"; :if ([:len [/file find name=${js}]] = 0) do={ /file add name=${js} contents=$js } else={ /file set [/file find name=${js}] contents=$js } }
 `
 }
 
@@ -417,6 +417,59 @@ private fn codes_job(enrol_url, enrol_token, id, key) {
 :local codesJob "${quoted(job)}"
 :if ([:len ${script}] = 0) do={ /system script add name="halcyon-codes" comment="halcyon" ${policy} source=$codesJob } else={ /system script set ${script} ${policy} source=$codesJob }
 :if ([:len ${timer}] = 0) do={ /system scheduler add name="halcyon-codes" comment="halcyon" interval=30s ${policy} on-event="/system script run halcyon-codes" } else={ /system scheduler set ${timer} interval=30s disabled=no ${policy} on-event="/system script run halcyon-codes" }
+`
+}
+
+// https for the router's own page. Every 10 minutes this job looks whether its certificate is good; once an hour it asks the server for
+// the newest, which the web server there gets and renews. Only a certificate with its key, its issuer and more than two days left is
+// used. Without one the page goes back to plain http: a browser lets nobody past a bad certificate. An owner's own https is left alone.
+// The certificate's name holds the beginning of the certificate itself (its serial number), so a new one is seen as new.
+private fn https_job(wifi, enrol_url, enrol_token, id, key) {
+    let who = `{\"op\":\"codes\",\"router\":\"${id}\",\"key\":\"${key}\"}`;
+    let job = `:global halcyonH
+:local wifi "${wifi}"
+:local ask do={ :return ([/tool fetch url=("${enrol_url}/" . $1) http-method=post http-header-field="content-type: application/json,x-netops-enrol: ${enrol_token}" http-data="${who}" check-certificate=yes output=user as-value duration=20s]->"data") }
+:local fit do={ :local ok false
+:foreach c in=[/certificate find where name=$1 and private-key=yes and common-name=$2] do={
+:local v [/certificate get $c]
+:if (([:typeof ($v->"expires-after")] = "time") and (($v->"expires-after") > 2d) and ([:len [/certificate find where skid=($v->"akid")]] > 0)) do={ :set ok true } }
+:return $ok }
+:local prof [/ip hotspot profile find where dns-name=$wifi]
+:if ([:len $prof] > 0) do={
+:set prof [:pick $prof 0]
+:local lb [/ip hotspot profile get $prof login-by]
+:local on ([:typeof [:find $lb "https"]] != "nil")
+:local use [:tostr [/ip hotspot profile get $prof ssl-certificate]]
+:if ((!$on) or ($use ~ "^halcyon-wifi ")) do={
+:local now [:tonum [:timestamp]]
+:if (([:typeof $halcyonH] != "num") or (($now - $halcyonH) > 3500) or ($now < $halcyonH)) do={ :set halcyonH $now; :onerror e in={
+:local got [$ask "crt"]
+:local new ("halcyon-wifi " . [:pick $got 28 76])
+:if (([:pick $got 0 27] = "-----BEGIN CERTIFICATE-----") and ($new != $use)) do={
+:if ([:len [/certificate find where name=$new and private-key=yes]] = 0) do={
+:local k [$ask "key"]
+:foreach f in={"crt";"key"} do={ :do { /file remove [/file find where name=("halcyon-wifi." . $f)] } on-error={} }
+/file add name="halcyon-wifi.crt" contents=$got
+/file add name="halcyon-wifi.key" contents=$k
+:delay 1s
+:onerror bad in={ /certificate import file-name="halcyon-wifi.crt" name=$new passphrase="" trusted=no; /certificate import file-name="halcyon-wifi.key" name=$new passphrase="" trusted=no } do={ :log info "halcyon: $bad" }
+:foreach f in={"crt";"key"} do={ :do { /file remove [/file find where name=("halcyon-wifi." . $f)] } on-error={} } }
+:if ([$fit $new $wifi]) do={
+/ip hotspot profile set $prof ssl-certificate=[:pick [/certificate find where name=$new and private-key=yes] 0]
+:set use $new
+:foreach c in=[/certificate find where name~"^halcyon-wifi " and private-key=yes and name!=$new] do={ /certificate remove $c } } } } do={ :log info "halcyon: no newer certificate for the Wi-Fi page: $e" } }
+:local good [$fit $use $wifi]
+:if ($good and !$on) do={ /ip hotspot profile set $prof login-by=($lb, "https"); :log info "halcyon: the Wi-Fi page is on https" }
+:if (!$good and $on) do={ :local less [:toarray ""]; :foreach m in=$lb do={ :if ($m != "https") do={ :set less ($less, $m) } }; /ip hotspot profile set $prof login-by=$less; :log warning "halcyon: no good certificate for the Wi-Fi page, it is plain http for now" }
+:if ($good != $on) do={ :foreach r in=[/ip firewall nat find comment="halcyon status"] do={ /ip firewall nat set $r disabled=$good }; :foreach r in=[/ip firewall filter find comment="halcyon status"] do={ /ip firewall filter set $r disabled=$good } }
+} }`;
+    let have = `[/system scheduler find name="halcyon-https"]`;
+    let set = `interval=10m disabled=no policy=ftp,read,write,policy,test,password,sensitive on-event="/system script run halcyon-https"`;
+    let own = `policy=ftp,read,write,policy,test,password,sensitive source=$httpsJob`;
+    `# The router's own page on https.
+:local httpsJob "${quoted(job)}"
+:if ([:len [/system script find name="halcyon-https"]] = 0) do={ /system script add name="halcyon-https" comment="halcyon" ${own} } else={ /system script set [/system script find name="halcyon-https"] ${own} }
+:if ([:len ${have}] = 0) do={ /system scheduler add name="halcyon-https" comment="halcyon" ${set} } else={ /system scheduler set ${have} ${set} }
 `
 }
 
@@ -651,13 +704,18 @@ fn setup_script(input) {
         }
     }
 
-    // A name of its own instead of an address. The router answers it; plain http, so no private key is needed on it.
+    // A name of its own instead of an address. The router answers it, over https once it has the certificate (`https_job`).
     let dns = "";
     if input.hotspot_name != () { dns = " dns-name=\"" + host(input.hotspot_name, "hotspot_name", false) + "\""; }
     let server_find = if hs == "" { `[/ip hotspot find]` } else { `[/ip hotspot find name="${hs}"]` };
     let mark = if input.guest_pages == () { () } else { text(input.guest_pages, "0123456789abcdef", 16, 64, "guest_pages") };
     let pages = hotspot_pages(dir, portal, mark);
-    let codes = if input.codes_key == () { "" } else { codes_job(enrol_url, enrol_token, id, text(input.codes_key, "0123456789abcdef", 32, 32, "codes_key")) };
+    let codes = "";
+    if input.codes_key != () {
+        let key = text(input.codes_key, "0123456789abcdef", 32, 32, "codes_key");
+        codes = codes_job(enrol_url, enrol_token, id, key);
+        if input.hotspot_name != () { codes += https_job(input.hotspot_name, enrol_url, enrol_token, id, key); }
+    }
     let design = "";
     let missing = "";
     if mark != () {

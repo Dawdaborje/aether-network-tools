@@ -27,7 +27,7 @@ s = out["script"] if rc == 0 else ""
 for needle in ['/interface wireguard add name="halcyon"', "use-radius=yes", "timeout=3s", "check-certificate=yes",
                "allowed-address=10.88.0.1/32", 'dst-host="*.modempay.com"', "login.html", "alogin.html", "url=\\$(link-status)"]:
     check(needle in s, f"script has {needle}")
-check(s.count("if(!c||!c.value)go(u)},5000)") == 8, "a page that found no portal asks again")
+check(s.count("if(!c||!c.value)go(u)},5000)") == 4, "a page that found no portal asks again")
 check(s.count('dst-host="portal.example.com"') == 4, "walled-garden hosts are not repeated")  # find + add, http and https
 check('walled-garden ip add dst-host="portal.example.com" action=accept' in s and 'walled-garden ip add dst-host="*.' not in s
       and 'name="modempay.com" type=FWD match-subdomain=yes address-list="halcyon-open"' in s, "the portal and payment sites open over https before sign-in")
@@ -35,7 +35,7 @@ check(s.count("/ip dns set address-list-extra-time=1h") == 1, "a payment site st
 check("${" not in s and "\\$(link-login-only)" in s, "Hotspot variables are escaped for RouterOS")
 check("name='username'" in s and "this.password.value=u.value" in s and "No code? Buy one online" in s, "the login page has a code box and a link to the portal")
 # The five pages as RouterOS stores them: what stands between the quotes, with the backslashes resolved.
-pages = {m[1]: re.sub(r"\\(.)", r"\1", m[2]) for m in re.finditer(r'/file add name="hotspot/(\w+)\.html" contents="((?:[^"\\]|\\.)*)"', s)}
+pages = {m[2]: re.sub(r"\\(.)", r"\1", m[1]) for m in re.finditer(r':local page "((?:[^"\\]|\\.)*)"; :if \(\[:len \[/file find name="hotspot/(\w+)\.html"', s)}
 check(sorted(pages) == ["alogin", "error", "login", "logout", "status"], f"five router pages: {sorted(pages)}")
 check(not re.search(r'contents="(?:[^"\\]|\\.)*(?<!\\)\$', s), "no Hotspot variable is left for RouterOS to fill in")
 for name in pages:
@@ -51,22 +51,28 @@ check("erase-cookie=on" in pages.get("status", ""), "Log out also forgets the ph
 check("halcyon.js" not in s, "no design, no design file")
 # With the owner's design: the router fetches it as a file, once, and its pages dress themselves in it.
 mark = "0123456789abcdef0123456789abcdef"
-rc, d = call("setup_script", dict(ok, guest_pages=mark, codes_key=mark, update=True, write_password="writewritewrite12345"))
+rc, d = call("setup_script", dict(ok, hotspot_name="shop-wifi.example.com", guest_pages=mark, codes_key=mark, update=True, write_password="writewritewrite12345"))
 check(rc == 0, "a design is accepted")
 d = d["script"] if rc == 0 else ""
 check(f'dst-path=$gf' in d and f'\\"mark\\":\\"{mark}\\"' in d and "output=file" in d, "the design is fetched as a file")
-check(d.count(f"halcyon('/halcyon-{mark}.json'") == 8 and d.count(f"<script src='/halcyon.js?{mark}'>") == 8, "four pages use the design")
+check(d.count(f"halcyon('/halcyon-{mark}.json'") == 4 and d.count(f"<script src='/halcyon.js?{mark}'>") == 4, "four pages use the design")
 check(d.index("dst-path=$gf") < d.index("login.html") < d.index("/file remove $f }") < d.index(':error "halcyon: the guest pages did not arrive'), "fetched before the pages change, the old one removed after")
-js = re.search(r'/file add name="hotspot/halcyon\.js" contents="((?:[^"\\]|\\.)*)"', d)
+js = re.search(r'\{ :local js "((?:[^"\\]|\\.)*)"', d)
 js = re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], js[1]) if js else ""
 check(subprocess.run(["node", "--check", "-"], input=js, text=True, capture_output=True).returncode == 0 and js.startswith("function halcyon"), "its script is whole")
-check(len(json.dumps({"script": d})) < 60000, f"the setup stays under what a router can fetch: {len(json.dumps({'script': d}))}")
+# A router cuts a download at 64512 bytes, and then refuses all of it. With names and secrets as long as a real client's.
+rc, big = call("setup_script", dict(ok, guest_pages=mark, codes_key=mark, update=True, write_password="w" * 32, read_password="r" * 32, radius_secret="s" * 32,
+    router_id="mdl_" + "a" * 20 + ":" + "b" * 20, name="n" * 32, enrol_token="whsec_" + "0" * 48, enrol_url="https://a-long-client.aetherworkplace.com/api/hooks/a_long_client/netops/enrol",
+    portal_host="a-long-client.aetherworkplace.com", hotspot_name="a-long-client-wifi.aetherworkplace.com", endpoint_host="cloudapi.aetherworkplace.com",
+    walled_garden=["*.modempay.com", "*.wave.com"], bridge="bridge_hotspot", interfaces=[f"ether{n}" for n in range(1, 13)], guest_range="10.10.0.0/19"))
+size = len(json.dumps({"script": big["script"]})) if rc == 0 else 0
+check(0 < size < 60000, f"the setup stays under what a router can fetch: {size} {big if rc else ''}")
 check("halcyon-codes" not in s and d.count(':local codesJob "') == 1 and f'\\\\\\"key\\\\\\":\\\\\\"{mark}' in d, "the job for offline codes, with this router's own key")
-print("setup with a design, as sent:", len(json.dumps({"script": d})), "bytes")
+print("the longest setup, as sent:", size, "bytes")
 if "--pages" in sys.argv:
     out_dir = sys.argv[sys.argv.index("--pages") + 1]
     open(os.path.join(out_dir, "halcyon.js"), "w").write(js)
-    for m in re.finditer(r'/file add name="hotspot/(\w+)\.html" contents="((?:[^"\\]|\\.)*)"', d): pages[m[1]] = re.sub(r"\\(.)", r"\1", m[2])
+    for m in re.finditer(r':local page "((?:[^"\\]|\\.)*)"; :if \(\[:len \[/file find name="hotspot/(\w+)\.html"', d): pages[m[2]] = re.sub(r"\\(.)", r"\1", m[1])
 if "--pages" in sys.argv:  # write them out, to open in a browser
     for name, html in pages.items():
         with open(os.path.join(sys.argv[sys.argv.index("--pages") + 1], name + ".html"), "w") as f: f.write(html)
@@ -229,6 +235,16 @@ rc, a = call("reply_attributes", {"redirect_url": "https://app.example.com/home"
 check(rc == 0 and a["attributes"]["WISPr-Redirection-URL"] == "https://app.example.com/home", f"an admin reply carries the redirect URL: {a}")
 check("WISPr-Redirection-URL" not in call("reply_attributes", {})[1]["attributes"], "no redirect unless an admin URL is given")
 check(call("reply_attributes", {"redirect_url": 'https://x" /user add'})[0] != 0, "refused: script syntax in the redirect URL")
+
+# https for the router's own page: only with a name of its own and the key the server knows this router by.
+rc, out = call("setup_script", {**ok, "hotspot_name": "shop-wifi.example.com", "codes_key": "0123456789abcdef" * 2})
+h = out["script"] if rc == 0 else ""
+job = next((re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], m[1]) for m in re.finditer(r':local httpsJob "((?:[^"\\]|\\.)*)"', h)), "")
+check(':local wifi "shop-wifi.example.com"' in job and ok["enrol_url"] + '/" . $1' in job, "the certificate job knows its name and where to ask")
+check(job.count("{") == job.count("}") and job.count("[") == job.count("]"), "the certificate job is whole")
+check('"expires-after") > 2d' in job and 'check-certificate=yes' in job, "a certificate that runs out is not used")
+check("halcyon-https" not in s, "no certificate job without a name")
+check(h.count("L.indexOf('https:')==0") == 4, "a router page opened over http goes on to https")
 
 print("\n".join(["FAIL: " + f for f in fails]) or "all microtik checks passed")
 sys.exit(1 if fails else 0)

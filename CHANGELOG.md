@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 (workspace)
+
+- 2026-12-29: `microtik` 0.14.0: the router's own Wi-Fi page is on https. The router fetches the certificate of its name from the server and renews it by itself;
+  without a good one (missing, wrong, or less than two days left) the page is plain http, as before.
+  The setup names each page once instead of twice: a router cuts a download at 64512 bytes, and a client with long names was close to that.
+
 ## 0.13.2 (workspace)
 
 - 2026-12-28: `microtik` 0.13.2: a phone that comes back is signed in by itself for 30 days after its last visit (it was 3), so a monthly code need not be typed again.

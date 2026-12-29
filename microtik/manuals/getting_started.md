@@ -18,6 +18,8 @@ Everything it adds is commented `halcyon`.
 - **Walled garden:** the portal and the payment pages, so a guest can open them before logging in.
 - **Hotspot profile in use:** RADIUS on, a 1-minute accounting update, and `http-pap` added to the login methods.
   This one is not commented `halcyon`: it is the profile your Hotspot already uses.
+- **https for the Wi-Fi page:** when NetOps gives the Wi-Fi a name, the job `halcyon-https` fetches a certificate for it from your server and
+  renews it. Without a good one the page works over plain http, and browsers then say "Not secure". An https of your own is left alone.
 - **Two accounts for NetOps**, usable from your server only: `halcyon-read`, which reads figures, and, only after **Allow changes** in NetOps,
   `halcyon-change`, which can change settings. Without that choice the script removes the second one.
 - **Guest network.** With a chosen `bridge` and `interfaces`: the guest network is wired onto that existing bridge and only the interfaces you ticked (Wi-Fi
