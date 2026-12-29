@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0 (workspace)
+
+- 2026-12-29: `microtik` 0.15.0: the router notes guest addresses whose traffic already passed another router (list `halcyon-behind`, for an hour), so that NetOps can
+  show boxes in router mode and phones that share their internet. Nothing is blocked.
+
 ## 0.14.0 (workspace)
 
 - 2026-12-29: `microtik` 0.14.0: the router's own Wi-Fi page is on https. The router fetches the certificate of its name from the server and renews it by itself;

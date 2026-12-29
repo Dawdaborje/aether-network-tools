@@ -762,6 +762,10 @@ ${guests}# Hotspot: use RADIUS and allow the code to be typed into the login pag
 # when that one signs in first, it has the only place. More addresses for each device leaves room for those.
 /ip hotspot user profile set [/ip hotspot user profile find default=yes] shared-users=unlimited mac-cookie-timeout=30d
 /ip hotspot set $srv addresses-per-mac=10
+# Every router a packet passes lowers its counter by one. Devices start at 64 or 128, so 63 or 127 on the guest network came through a
+# box that hides others behind it. It is only noted, for NetOps to show: nothing is blocked. New connections only, to keep it light.
+:local gi [/ip hotspot get $srv interface]
+:foreach n in={63; 127} do={ :local c "halcyon behind $n"; :if ([:len [/ip firewall mangle find comment=$c]] = 0) do={ /ip firewall mangle add chain=prerouting action=add-src-to-address-list address-list="halcyon-behind" address-list-timeout=1h protocol=tcp tcp-flags=syn,!ack ttl="equal:$n" in-interface=$gi comment=$c } else={ /ip firewall mangle set [/ip firewall mangle find comment=$c] in-interface=$gi } }
 
 # A short address for guests: http://wifi.status opens the page with their time and data left. The portal's button uses
 # wifi.lan, because Aether opens only names that belong to a local network.

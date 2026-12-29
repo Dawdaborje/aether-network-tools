@@ -27,6 +27,7 @@ s = out["script"] if rc == 0 else ""
 for needle in ['/interface wireguard add name="halcyon"', "use-radius=yes", "timeout=3s", "check-certificate=yes",
                "allowed-address=10.88.0.1/32", 'dst-host="*.modempay.com"', "login.html", "alogin.html", "url=\\$(link-status)"]:
     check(needle in s, f"script has {needle}")
+check(s.count("action=add-src-to-address-list") == 1 and 'ttl="equal:$n"' in s and "{63; 127}" in s, "devices behind another router are noted")
 check(s.count("if(!c||!c.value)go(u)},5000)") == 4, "a page that found no portal asks again")
 check(s.count('dst-host="portal.example.com"') == 4, "walled-garden hosts are not repeated")  # find + add, http and https
 check('walled-garden ip add dst-host="portal.example.com" action=accept' in s and 'walled-garden ip add dst-host="*.' not in s
