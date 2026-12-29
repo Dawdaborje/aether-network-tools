@@ -698,8 +698,14 @@ fn setup_script(input) {
     // Switches and access points behind the Hotspot pass the sign-in wall, or they could not reach their own tunnel.
     let bypass = "";
     if input.device_macs != () {
+        let known = "";
         for m in input.device_macs {
             text(m, "0123456789ABCDEF:", 17, 17, "a device's MAC address");
+            known += m + ",";
+        }
+        // One that is no longer among them would keep its free internet for ever. Only what this setup added, never the owner's own entries.
+        bypass += `:foreach b in=[/ip hotspot ip-binding find comment="halcyon"] do={ :if ([:typeof [:find "${known}" [:tostr [/ip hotspot ip-binding get $b mac-address]]]] = "nil") do={ /ip hotspot ip-binding remove $b } }` + "\n";
+        for m in input.device_macs {
             bypass += `:if ([:len [/ip hotspot ip-binding find mac-address="${m}"]] = 0) do={ /ip hotspot ip-binding add mac-address=${m} type=bypassed comment="halcyon" }` + "\n";
         }
     }

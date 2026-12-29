@@ -90,6 +90,7 @@ check(s.count('/ip service find name="api" and !dynamic]') == s.count("/ip servi
 check('dst-port=8728 comment="halcyon api"' in s and "policy=read,write" not in s, "the API is open to the tunnel only")
 d = dict(ok); d["device_macs"] = ["AA:BB:CC:DD:EE:01"]
 check("ip-binding add mac-address=AA:BB:CC:DD:EE:01 type=bypassed" in call("setup_script", d)[1]["script"], "known devices pass the sign-in wall")
+check(':find "AA:BB:CC:DD:EE:01,' in call("setup_script", d)[1]["script"] and ':find "" ' in call("setup_script", dict(d, device_macs=[]))[1]["script"], "one that is no longer known does not")
 bad("device_macs", ['AA:BB:CC:DD:EE:01"; /x'], "script syntax in a MAC address")
 check('{"wifi.status"; "wifi.lan"}' in s and "/ip dns static add name=$n address=$at" in s and s.index("static add") > s.index(":local prof "), "guests get a short address for their status page")
 check("wifi.status" not in call("setup_script", dict(ok, hotspot_name="acme-wifi.example.com"))[1]["script"].split("dns-name=")[1].split("\n")[0], "it does not replace the router's own name")

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.1 (workspace)
+
+- 2026-12-29: `microtik` 0.15.1: fix: a device that was taken out of NetOps could keep its free internet for ever. The setup now removes the entries it made itself for
+  devices that are no longer there. The owner's own entries stay.
+
 ## 0.15.0 (workspace)
 
 - 2026-12-29: `microtik` 0.15.0: the router notes guest addresses whose traffic already passed another router (list `halcyon-behind`, for an hour), so that NetOps can
